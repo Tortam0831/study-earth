@@ -24,7 +24,8 @@ var U = {
 var GLSL_COMMON = [
   'uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSkyCol; uniform vec3 uGndCol; uniform float uAmb;',
   'uniform vec3 uFogCol; uniform float uFogNear; uniform float uFogFar; uniform float uNight;',
-  'float fogF(vec3 wp){ float d = distance(wp, cameraPosition); return clamp((d - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0); }',
+  // haze is mostly horizontal: the ground straight below stays clear however high you climb, the horizon still melts into the sky
+  'float fogF(vec3 wp){ vec3 dv = wp - cameraPosition; float d = length(dv.xz) + abs(dv.y) * 0.3; return clamp((d - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0); }',
   'float bayer2(vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }',
   'float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }',
   'float band(float d){ return floor(d * 4.0 + 0.5) / 4.0; }'

@@ -57,7 +57,7 @@ var AU = { ctx: null, on: false, masterVol: 0.85, musicVol: 0.6, sfxVol: 0.8, so
     s.connect(f); f.connect(g); g.connect(out || sfxBus);
     s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05);
   }
-  var lastShot = 0;
+  var lastShot = 0, lastMedal = 0;
   AU.sfx = function (name, p) {
     if (!ctx || !AU.on) return;
     var t = T(); p = p || {};
@@ -108,6 +108,31 @@ var AU = { ctx: null, on: false, masterVol: 0.85, musicVol: 0.6, sfxVol: 0.8, so
       case 'count': osc('p25', 784, t, 0.1, 0.12, null, { s: 0.8 }); break;
       case 'go': osc('p25', 1568, t, 0.3, 0.14, null, { s: 0.8 }); osc('p25', 784, t, 0.3, 0.1, null, { s: 0.8 }); break;
       case 'clearJingle': [523, 659, 784, 1046].forEach(function (f, i) { osc('square', f, t + i * 0.09, 0.14, 0.12, null, { s: 0.7 }); }); osc('p25', 1046, t + 0.4, 0.6, 0.12, null, { s: 0.8 }); osc('p25', 1318, t + 0.4, 0.6, 0.1, null, { s: 0.8 }); osc('triangle', 262, t + 0.4, 0.6, 0.3, null, { s: 0.8 }); break;
+      case 'thump':
+        osc('sine', p.big ? 150 : 190, t, p.big ? 0.32 : 0.2, 0.75 * v, null, { to: 38, s: 0.25 });
+        osc('square', p.big ? 220 : 330, t, 0.05, 0.12 * v, null, { to: 90 });
+        noise(t, p.big ? 0.35 : 0.18, 0.45 * v, 'lowpass', 3800, 200, 0.7);
+        break;
+      case 'streak':
+        var sb = 523 * Math.pow(2, Math.min(9, p.n || 0) * 2 / 12);
+        [1, 1.26, 1.5, 2].forEach(function (k, i) { osc('p25', sb * k, t + i * 0.035, 0.22, 0.1, null, { s: 0.7 }); });
+        osc('p12', sb * 4, t + 0.14, 0.3, 0.07, null, { s: 0.8 });
+        noise(t, 0.35, 0.18, 'highpass', 6000, 2500, 0.8);
+        break;
+      case 'medal':
+        if (t - lastMedal < 0.028) return; lastMedal = t;
+        var mf = 1318 * Math.pow(2, Math.min(19, p.n || 0) / 12);
+        osc('p12', mf, t, 0.035, 0.07, null, { s: 0.6 }); osc('p12', mf * 1.5, t + 0.03, 0.05, 0.06, null, { s: 0.5 });
+        break;
+      case 'whoosh': noise(t, 0.4, 0.5, 'bandpass', 600, 3800, 2.2, null, 0.08); osc('sine', 1600, t, 0.15, 0.05, null, { to: 2400 }); break;
+      case 'fever':
+        [523, 659, 784, 1046, 1318, 1568, 2093].forEach(function (f, i) { osc('square', f, t + i * 0.045, 0.14, 0.1, null, { s: 0.7 }); osc('p12', f * 2, t + i * 0.045 + 0.02, 0.1, 0.05); });
+        noise(t, 0.9, 0.42, 'bandpass', 400, 7000, 1.4, null, 0.3);
+        osc('sawtooth', 110, t, 0.8, 0.12, null, { to: 440, s: 0.6 });
+        osc('sine', 80, t + 0.32, 0.5, 0.6, null, { to: 35, s: 0.3 });
+        break;
+      case 'feverEnd': [1046, 784, 659, 523].forEach(function (f, i) { osc('p25', f, t + i * 0.06, 0.1, 0.09, null, { s: 0.6 }); }); break;
+      case 'perfect': [1568, 2093, 2637].forEach(function (f, i) { osc('p12', f, t + i * 0.04, 0.12, 0.1, null, { s: 0.7 }); }); noise(t, 0.3, 0.2, 'highpass', 5000, 9000, 0.8); break;
       case 'failJingle': [494, 466, 440, 415].forEach(function (f, i) { osc('square', f, t + i * 0.16, 0.18, 0.12, null, { s: 0.7 }); }); osc('triangle', 110, t + 0.64, 0.6, 0.3); break;
     }
   };

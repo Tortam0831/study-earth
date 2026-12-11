@@ -12,7 +12,7 @@ var FX = { n: 0, max: 3200, popups: [], shake: 0, slow: 0, slowT: 0, hitstop: 0 
   FX.init = function () {
     FX.bb = new BillboardBuffer(4600, {});
     FX.lines = new LineBuffer(2600, {});
-    FX.bbNoFog = new BillboardBuffer(400, { fogK: 0.3 });
+    FX.bbNoFog = new BillboardBuffer(800, { fogK: 0.3 });
     GFX.scene.add(FX.bb.mesh); GFX.scene.add(FX.lines.mesh); GFX.scene.add(FX.bbNoFog.mesh);
   };
   FX.clear = function () { FX.n = 0; FX.popups.length = 0; };

@@ -5,7 +5,8 @@ var IN = {
   x: 0, y: 0, rawX: 0, rawY: 0,
   fire: false, msl: false, sp: false, boost: false, brake: false,
   edge: {}, enabled: false, mode: 'kb', touch: false, mouseX: 0, mouseY: 0, mouseIn: false,
-  cursor: { x: 0, y: 0 }, invertY: false, sens: 1, mouseSteer: true
+  cursor: { x: 0, y: 0 }, invertY: false, sens: 1, mouseSteer: true,
+  aimMode: false, aimDX: 0, aimDY: 0
 };
 (function () {
   var keys = {}, lastTap = { a: 0, d: 0 }, mouseBtn = 0, pad = null, padPrev = {};
@@ -42,7 +43,12 @@ var IN = {
   stage.addEventListener('mousemove', function (e) {
     if (IN.touch && e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
     var dx = e.movementX || 0, dy = e.movementY || 0;
-    if (document.pointerLockElement === stage) {
+    if (document.pointerLockElement === stage && IN.aimMode) {
+      // easy mode: mouse motion moves the aim point directly
+      IN.aimDX += dx * 0.0021 * IN.sens; IN.aimDY += dy * 0.0021 * IN.sens;
+      IN.cursor.x = 0; IN.cursor.y = 0;
+      if (Math.abs(dx) + Math.abs(dy) > 0) IN.mode = 'mouse';
+    } else if (document.pointerLockElement === stage) {
       IN.cursor.x = clamp(IN.cursor.x + dx / (Math.min(innerWidth, innerHeight) * 0.42), -1, 1);
       IN.cursor.y = clamp(IN.cursor.y + dy / (Math.min(innerWidth, innerHeight) * 0.42), -1, 1);
       var L = Math.hypot(IN.cursor.x, IN.cursor.y); if (L > 1) { IN.cursor.x /= L; IN.cursor.y /= L; }
@@ -74,7 +80,7 @@ var IN = {
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i];
       if (st.id !== null) continue;
-      st.id = t.identifier; st.ox = t.clientX; st.oy = t.clientY; st.x = 0; st.y = 0;
+      st.id = t.identifier; st.ox = t.clientX; st.oy = t.clientY; st.lx = t.clientX; st.ly = t.clientY; st.x = 0; st.y = 0;
       if (isStick) { var s = $('stick'); s.style.left = t.clientX + 'px'; s.style.top = t.clientY + 'px'; s.classList.add('on'); $('stick').querySelector('.knob').style.transform = ''; }
     }
     e.preventDefault();
@@ -82,6 +88,12 @@ var IN = {
   function zoneMove(st, e, isStick) {
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i]; if (t.identifier !== st.id) continue;
+      if (!isStick && IN.aimMode) {
+        // easy mode: the right half is a trackpad for the aim point
+        IN.aimDX += (t.clientX - st.lx) * 0.0040 * IN.sens; IN.aimDY += (t.clientY - st.ly) * 0.0040 * IN.sens;
+        st.lx = t.clientX; st.ly = t.clientY; st.x = 0; st.y = 0;
+        continue;
+      }
       var R = isStick ? 58 : 80, dx = (t.clientX - st.ox) / R, dy = (t.clientY - st.oy) / R, L = Math.hypot(dx, dy);
       if (L > 1) { dx /= L; dy /= L; }
       st.x = dx; st.y = dy;
@@ -143,6 +155,8 @@ var IN = {
     else if (IN.mode === 'touch') {
       var st = touchStick.id !== null ? touchStick : touchSwipe;
       tx = st.x; ty = -st.y;
+    } else if (IN.mode === 'mouse' && IN.aimMode && document.pointerLockElement === stage) {
+      if (kx || ky) { tx = kx; ty = ky; }
     } else if (IN.mode === 'mouse' && IN.mouseSteer) {
       var cx = IN.cursor.x, cy = -IN.cursor.y, L = Math.hypot(cx, cy), dz = 0.07;
       if (L < dz) { tx = 0; ty = 0; } else { var k = Math.min(1, (L - dz) / (1 - dz)) / L; tx = cx * k; ty = cy * k; }

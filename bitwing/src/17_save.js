@@ -35,7 +35,7 @@ var Save = {
   function defaults() {
     return {
       v: 1, credits: 0, stars: {}, best: {}, chips: {}, hangar: {}, paint: 0, paints: [0], bestRogue: { score: 0, wave: 0 }, rogueRuns: 0, playtime: 0, lastArea: 0,
-      settings: { ctrl: 0, assist: 1, invert: 0, sens: 1, mouse: 1, lock: 0, auto: 0, pixel: 0, hud: 0, master: 0.85, music: 0.6, sfx: 0.85, view: 0, shake: 1, touch: 0, name: '' }
+      settings: { ctrl: 2, assist: 1, invert: 0, sens: 1, mouse: 1, lock: 0, auto: 0, pixel: 0, hud: 0, master: 0.85, music: 0.6, sfx: 0.85, view: 0, shake: 1, touch: 0, name: '' }
     };
   }
   function merge(d, s) {
@@ -145,7 +145,9 @@ var Save = {
   Save.apply = function () {
     var s = Save.data.settings;
     IN.invertY = !!s.invert; IN.sens = s.sens || 1; IN.mouseSteer = s.mouse !== 0; IN.lockPointer = !!s.lock;
-    Game.opts.ctrl = s.ctrl || 0; Game.opts.assist = s.assist !== 0;
+    // the old default (arcade) moves to the new easy aim mode once; a deliberate choice afterwards sticks
+    if (!s.cv) { if (!s.ctrl) s.ctrl = 2; s.cv = 1; }
+    Game.opts.ctrl = s.ctrl === undefined ? 2 : s.ctrl; Game.opts.assist = s.assist !== 0;
     Game.opts.autoFire = s.auto === 1; Game.opts.touchAuto = s.auto === 0;
     Game.opts.shake = s.shake === undefined ? 1 : s.shake; Game.opts.touchUi = s.touch || 0;
     AU.masterVol = s.master; AU.musicVol = s.music; AU.sfxVol = s.sfx; AU.applyVol();

@@ -380,7 +380,7 @@ NetMode.prototype.update = function (dt) {
     P.prevPos = P.prevPos || P.pos.clone();
     this.course.update(this.t);
     if (!P.dead && this.course.check(P.prevPos, P.pos)) {
-      AU.sfx('ring'); Net.event('ring', { i: this.course.idx });
+      AU.sfx('ring'); JU.ringPass(this.course.lastOff); Net.event('ring', { i: this.course.idx });
       if (this.course.idx >= this.course.rings.length && !this.myFin) {
         this.myFin = this.t; Net.event('race', { t: this.t }); this.finished[Net.pid()] = this.t;
         HUD.flash('FINISH', '#7dff8a', 3, fmtTime(this.t), 2); AU.sfx('clearJingle');

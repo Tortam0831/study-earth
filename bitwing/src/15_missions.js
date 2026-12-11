@@ -168,7 +168,8 @@ RingCourse.prototype.check = function (a, b) {
   if ((da <= 0 && db > 0) || (da >= 0 && db < 0)) {
     var t = da / (da - db);
     _v3.copy(a).lerp(b, t).sub(g.pos);
-    if (_v3.length() < g.r * 1.25) { g.done = true; this.idx++; return true; }
+    this.lastOff = _v3.length() / g.r;
+    if (this.lastOff < 1.25) { g.done = true; this.idx++; return true; }
   }
   return false;
 };
@@ -410,9 +411,9 @@ Mission.prototype.update = function (dt) {
   if (this.course) {
     this.course.update(this.t);
     if (this.course.check(P.prevPos, P.pos)) {
-      AU.sfx('ring'); Game.addScore(200, P.pos, '#5ef0ff');
+      AU.sfx('ring'); var perf = JU.ringPass(this.course.lastOff);
+      Game.addScore(perf ? 500 : 200, P.pos, perf ? '#ffffff' : '#5ef0ff');
       if (this.type === 'race') Game.addCredits(6);
-      FX.spawn(P.pos.x, P.pos.y, P.pos.z, 0, 0, 0, 10, 60, 0.4, SPR.RING, 1, 0.4, 1, 1, 1, { rot: 0 });
       if (this.course.idx >= this.course.rings.length && (this.type === 'race' || this.type === 'lowalt')) { this.win(); return; }
     }
     Game.markers = this.course.markers();

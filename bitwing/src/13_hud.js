@@ -34,6 +34,8 @@ var HUD_COLORS = [['#8dff9a', '#3f8a4a'], ['#ffc85a', '#8a6420'], ['#7fe8ff', '#
         for (var q = 0; q < 4; q++) { var sx = q & 1 ? 1 : -1, sy = q & 2 ? 1 : -1; for (var d = 4; d <= 7; d++) PX.fill(hx + sx * d, hy + sy * d, 1, 1); }
       }
       drawMarkers(P, W, top);
+      JU.drawHud(ctx, P, top);
+      drawAim(P, cock);
       drawPopups(top);
       if (cock) drawFlightSymbology(P, W, top); else drawChaseReticle(P);
       drawLanding(P, W, top);
@@ -107,6 +109,25 @@ var HUD_COLORS = [['#8dff9a', '#3f8a4a'], ['#ffc85a', '#8a6420'], ['#7fe8ff', '#
     if (S.laser) T(P.overheat ? 'LSR HOT' : 'LSR ' + Math.round((1 - P.heat) * 100), cx + hw - 2, cy + ht - 8, P.overheat ? C.red : '#ff7ae0', 1, 'right');
   }
   function box(x, y, w, h) { PX.col('rgba(0,0,0,0.35)'); PX.fill(x, y, w, h); PX.col(HUD.col); PX.rect(x, y, w, h); }
+
+  /* ---------- easy mode: where the nose is heading ---------- */
+  var oA = {}, oB = {};
+  function drawAim(P, cock) {
+    if (Game.opts.ctrl !== 2 || P.onGround) return;
+    var off = Math.acos(clamp(P.aim.dot(P.fwd), -1, 1));
+    if (off < 1.2 * DEG) return;
+    if (!projectToHud(_v1.copy(P.pos).addScaledVector(P.aim, 600), oA)) return;
+    var hasB = projectToHud(_v2.copy(P.pos).addScaledVector(P.fwd, 600), oB);
+    var col = '#ffffff';
+    if (hasB) {
+      // dotted lead line from the nose to the aim point
+      var dx = oA.x - oB.x, dy = oA.y - oB.y, L = Math.hypot(dx, dy), n = Math.floor(L / 5);
+      PX.col(HUD.dim);
+      for (var i = 2; i < n - 1; i++) PX.fill(Math.round(oB.x + dx * i / n), Math.round(oB.y + dy * i / n), 1, 1);
+    }
+    PX.col(col); PX.circle(oA.x, oA.y, 5);
+    PX.col(HUD.col); PX.fill(Math.round(oA.x), Math.round(oA.y), 1, 1);
+  }
 
   /* ---------- chase view reticle ---------- */
   function drawChaseReticle(P) {
@@ -298,10 +319,13 @@ var HUD_COLORS = [['#8dff9a', '#3f8a4a'], ['#ffc85a', '#8a6420'], ['#7fe8ff', '#
     // score
     var sx = iw - 6, sy = 6;
     if (Game.mode !== 'title') {
-      T(fmtNum(Game.score), sx, sy, '#ffffff', 2, 'right');
-      T('SCORE', sx, sy + 13, HUD.dim, 1, 'right');
+      var pop = JU.scorePop > 0.02 ? 1 : 0;
+      T(fmtNum(Math.round(JU.shown)), sx, sy - pop, JU.fever ? '#ffd84a' : '#ffffff', 2 + pop, 'right');
+      T(JU.fever ? 'SCORE x2' : 'SCORE', sx, sy + 13 + pop * 5, JU.fever ? '#ff6af0' : HUD.dim, 1, 'right');
+      JU.drawGauge(T, 6, sy + (Game.timerShow ? 46 : 22));
       if (Game.timerShow) { var tt = Game.timerShow(); T(tt.text, 6, sy + 22, tt.col || '#ffffff', 2); T(tt.label || 'TIME', 6, sy + 35, HUD.dim); }
     }
+    if (P.overCeil && !P.outside) { if (Cockpit.blink) T('ALTITUDE LIMIT', cx, Math.round(ih * 0.3), C.amb, 2, 'center'); T('高度を下げろ', cx, Math.round(ih * 0.3) + 14, C.amb, 1, 'center'); }
     if (P.outside) { if (Cockpit.blink) T('RETURN TO AREA', cx, Math.round(ih * 0.3), C.red, 2, 'center'); T(fmtDist(Math.hypot(P.pos.x, P.pos.z) - W.limit) + ' OUT', cx, Math.round(ih * 0.3) + 14, C.red, 1, 'center'); }
   }
   /* ---------- alerts ---------- */

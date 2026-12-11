@@ -173,7 +173,7 @@ RogueMode.prototype.clearWave = function () {
   Game.score += bonus;
   Game.addCredits(30 + this.globalWave() * 12);
   PL.heal(PL.stats.hpMax * 0.2, true);
-  FX.slowmo(0.8, 0.3);
+  FX.slowmo(0.8, 0.3); JU.waveClear();
   HUD.flash(this.wave === 5 ? 'SECTOR CLEAR' : 'WAVE CLEAR', '#7dff8a', 3, '+' + fmtNum(bonus), 1.5);
   AU.sfx('clearJingle');
   setTimeout(function () { if (Game.ctrl === self && !PL.dead) self.offerCards(); }, 1500);

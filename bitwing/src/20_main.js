@@ -27,5 +27,5 @@
     setTimeout(next, 16);
   }
   next();
-  window.__bw = { Game: Game, UI: UI, Save: Save, Net: Net, IN: IN, CB: CB, GFX: GFX, FX: FX, HUD: HUD, FreeMode: FreeMode, RogueMode: RogueMode, NetMode: NetMode, get PL() { return PL; } };
+  window.__bw = { Game: Game, UI: UI, Save: Save, Net: Net, IN: IN, CB: CB, GFX: GFX, FX: FX, HUD: HUD, JU: JU, FreeMode: FreeMode, RogueMode: RogueMode, NetMode: NetMode, get PL() { return PL; } };
 })();

@@ -720,7 +720,7 @@ var AU = { ctx: null, on: false, masterVol: 0.85, musicVol: 0.6, sfxVol: 0.8, so
     s.connect(f); f.connect(g); g.connect(out || sfxBus);
     s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05);
   }
-  var lastShot = 0;
+  var lastShot = 0, lastMedal = 0;
   AU.sfx = function (name, p) {
     if (!ctx || !AU.on) return;
     var t = T(); p = p || {};
@@ -771,6 +771,31 @@ var AU = { ctx: null, on: false, masterVol: 0.85, musicVol: 0.6, sfxVol: 0.8, so
       case 'count': osc('p25', 784, t, 0.1, 0.12, null, { s: 0.8 }); break;
       case 'go': osc('p25', 1568, t, 0.3, 0.14, null, { s: 0.8 }); osc('p25', 784, t, 0.3, 0.1, null, { s: 0.8 }); break;
       case 'clearJingle': [523, 659, 784, 1046].forEach(function (f, i) { osc('square', f, t + i * 0.09, 0.14, 0.12, null, { s: 0.7 }); }); osc('p25', 1046, t + 0.4, 0.6, 0.12, null, { s: 0.8 }); osc('p25', 1318, t + 0.4, 0.6, 0.1, null, { s: 0.8 }); osc('triangle', 262, t + 0.4, 0.6, 0.3, null, { s: 0.8 }); break;
+      case 'thump':
+        osc('sine', p.big ? 150 : 190, t, p.big ? 0.32 : 0.2, 0.75 * v, null, { to: 38, s: 0.25 });
+        osc('square', p.big ? 220 : 330, t, 0.05, 0.12 * v, null, { to: 90 });
+        noise(t, p.big ? 0.35 : 0.18, 0.45 * v, 'lowpass', 3800, 200, 0.7);
+        break;
+      case 'streak':
+        var sb = 523 * Math.pow(2, Math.min(9, p.n || 0) * 2 / 12);
+        [1, 1.26, 1.5, 2].forEach(function (k, i) { osc('p25', sb * k, t + i * 0.035, 0.22, 0.1, null, { s: 0.7 }); });
+        osc('p12', sb * 4, t + 0.14, 0.3, 0.07, null, { s: 0.8 });
+        noise(t, 0.35, 0.18, 'highpass', 6000, 2500, 0.8);
+        break;
+      case 'medal':
+        if (t - lastMedal < 0.028) return; lastMedal = t;
+        var mf = 1318 * Math.pow(2, Math.min(19, p.n || 0) / 12);
+        osc('p12', mf, t, 0.035, 0.07, null, { s: 0.6 }); osc('p12', mf * 1.5, t + 0.03, 0.05, 0.06, null, { s: 0.5 });
+        break;
+      case 'whoosh': noise(t, 0.4, 0.5, 'bandpass', 600, 3800, 2.2, null, 0.08); osc('sine', 1600, t, 0.15, 0.05, null, { to: 2400 }); break;
+      case 'fever':
+        [523, 659, 784, 1046, 1318, 1568, 2093].forEach(function (f, i) { osc('square', f, t + i * 0.045, 0.14, 0.1, null, { s: 0.7 }); osc('p12', f * 2, t + i * 0.045 + 0.02, 0.1, 0.05); });
+        noise(t, 0.9, 0.42, 'bandpass', 400, 7000, 1.4, null, 0.3);
+        osc('sawtooth', 110, t, 0.8, 0.12, null, { to: 440, s: 0.6 });
+        osc('sine', 80, t + 0.32, 0.5, 0.6, null, { to: 35, s: 0.3 });
+        break;
+      case 'feverEnd': [1046, 784, 659, 523].forEach(function (f, i) { osc('p25', f, t + i * 0.06, 0.1, 0.09, null, { s: 0.6 }); }); break;
+      case 'perfect': [1568, 2093, 2637].forEach(function (f, i) { osc('p12', f, t + i * 0.04, 0.12, 0.1, null, { s: 0.7 }); }); noise(t, 0.3, 0.2, 'highpass', 5000, 9000, 0.8); break;
       case 'failJingle': [494, 466, 440, 415].forEach(function (f, i) { osc('square', f, t + i * 0.16, 0.18, 0.12, null, { s: 0.7 }); }); osc('triangle', 110, t + 0.64, 0.6, 0.3); break;
     }
   };
@@ -1183,7 +1208,8 @@ var U = {
 var GLSL_COMMON = [
   'uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSkyCol; uniform vec3 uGndCol; uniform float uAmb;',
   'uniform vec3 uFogCol; uniform float uFogNear; uniform float uFogFar; uniform float uNight;',
-  'float fogF(vec3 wp){ float d = distance(wp, cameraPosition); return clamp((d - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0); }',
+  // haze is mostly horizontal: the ground straight below stays clear however high you climb, the horizon still melts into the sky
+  'float fogF(vec3 wp){ vec3 dv = wp - cameraPosition; float d = length(dv.xz) + abs(dv.y) * 0.3; return clamp((d - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0); }',
   'float bayer2(vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }',
   'float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }',
   'float band(float d){ return floor(d * 4.0 + 0.5) / 4.0; }'
@@ -3217,7 +3243,8 @@ var IN = {
   x: 0, y: 0, rawX: 0, rawY: 0,
   fire: false, msl: false, sp: false, boost: false, brake: false,
   edge: {}, enabled: false, mode: 'kb', touch: false, mouseX: 0, mouseY: 0, mouseIn: false,
-  cursor: { x: 0, y: 0 }, invertY: false, sens: 1, mouseSteer: true
+  cursor: { x: 0, y: 0 }, invertY: false, sens: 1, mouseSteer: true,
+  aimMode: false, aimDX: 0, aimDY: 0
 };
 (function () {
   var keys = {}, lastTap = { a: 0, d: 0 }, mouseBtn = 0, pad = null, padPrev = {};
@@ -3254,7 +3281,12 @@ var IN = {
   stage.addEventListener('mousemove', function (e) {
     if (IN.touch && e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
     var dx = e.movementX || 0, dy = e.movementY || 0;
-    if (document.pointerLockElement === stage) {
+    if (document.pointerLockElement === stage && IN.aimMode) {
+      // easy mode: mouse motion moves the aim point directly
+      IN.aimDX += dx * 0.0021 * IN.sens; IN.aimDY += dy * 0.0021 * IN.sens;
+      IN.cursor.x = 0; IN.cursor.y = 0;
+      if (Math.abs(dx) + Math.abs(dy) > 0) IN.mode = 'mouse';
+    } else if (document.pointerLockElement === stage) {
       IN.cursor.x = clamp(IN.cursor.x + dx / (Math.min(innerWidth, innerHeight) * 0.42), -1, 1);
       IN.cursor.y = clamp(IN.cursor.y + dy / (Math.min(innerWidth, innerHeight) * 0.42), -1, 1);
       var L = Math.hypot(IN.cursor.x, IN.cursor.y); if (L > 1) { IN.cursor.x /= L; IN.cursor.y /= L; }
@@ -3286,7 +3318,7 @@ var IN = {
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i];
       if (st.id !== null) continue;
-      st.id = t.identifier; st.ox = t.clientX; st.oy = t.clientY; st.x = 0; st.y = 0;
+      st.id = t.identifier; st.ox = t.clientX; st.oy = t.clientY; st.lx = t.clientX; st.ly = t.clientY; st.x = 0; st.y = 0;
       if (isStick) { var s = $('stick'); s.style.left = t.clientX + 'px'; s.style.top = t.clientY + 'px'; s.classList.add('on'); $('stick').querySelector('.knob').style.transform = ''; }
     }
     e.preventDefault();
@@ -3294,6 +3326,12 @@ var IN = {
   function zoneMove(st, e, isStick) {
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i]; if (t.identifier !== st.id) continue;
+      if (!isStick && IN.aimMode) {
+        // easy mode: the right half is a trackpad for the aim point
+        IN.aimDX += (t.clientX - st.lx) * 0.0040 * IN.sens; IN.aimDY += (t.clientY - st.ly) * 0.0040 * IN.sens;
+        st.lx = t.clientX; st.ly = t.clientY; st.x = 0; st.y = 0;
+        continue;
+      }
       var R = isStick ? 58 : 80, dx = (t.clientX - st.ox) / R, dy = (t.clientY - st.oy) / R, L = Math.hypot(dx, dy);
       if (L > 1) { dx /= L; dy /= L; }
       st.x = dx; st.y = dy;
@@ -3355,6 +3393,8 @@ var IN = {
     else if (IN.mode === 'touch') {
       var st = touchStick.id !== null ? touchStick : touchSwipe;
       tx = st.x; ty = -st.y;
+    } else if (IN.mode === 'mouse' && IN.aimMode && document.pointerLockElement === stage) {
+      if (kx || ky) { tx = kx; ty = ky; }
     } else if (IN.mode === 'mouse' && IN.mouseSteer) {
       var cx = IN.cursor.x, cy = -IN.cursor.y, L = Math.hypot(cx, cy), dz = 0.07;
       if (L < dz) { tx = 0; ty = 0; } else { var k = Math.min(1, (L - dz) / (1 - dz)) / L; tx = cx * k; ty = cy * k; }
@@ -3393,7 +3433,7 @@ var FX = { n: 0, max: 3200, popups: [], shake: 0, slow: 0, slowT: 0, hitstop: 0 
   FX.init = function () {
     FX.bb = new BillboardBuffer(4600, {});
     FX.lines = new LineBuffer(2600, {});
-    FX.bbNoFog = new BillboardBuffer(400, { fogK: 0.3 });
+    FX.bbNoFog = new BillboardBuffer(800, { fogK: 0.3 });
     GFX.scene.add(FX.bb.mesh); GFX.scene.add(FX.lines.mesh); GFX.scene.add(FX.bbNoFog.mesh);
   };
   FX.clear = function () { FX.n = 0; FX.popups.length = 0; };
@@ -3547,7 +3587,7 @@ function Player(paint) {
   this.mesh.add(this.body);
   this.gearMesh = this.makeGear(); this.mesh.add(this.gearMesh);
   GFX.scene.add(this.mesh);
-  this.pos = new V3(); this.q = new QT(); this.qv = new QT(); this.vel = new V3(); this.side = new V3();
+  this.pos = new V3(); this.q = new QT(); this.qv = new QT(); this.vel = new V3(); this.side = new V3(); this.aim = new V3(0, 0, -1);
   this.fwd = new V3(0, 0, -1); this.up = new V3(0, 1, 0); this.right = new V3(1, 0, 0);
   this.stats = cloneStats(BASE_STATS);
   this.reset();
@@ -3575,13 +3615,13 @@ Player.prototype.reset = function () {
   this.boosting = false; this.braking = false; this.stall = false; this.g = 1; this.turnRate = 0;
   this.mslWarn = 0; this.lockedBy = 0; this.lastHitT = 99; this.boundaryT = 0; this.outside = false;
   this.revived = false; this.cracks = 0; this.wet = 0;
-  this.prevFwd = this.fwd.clone();
+  this.prevFwd = this.fwd.clone(); this.aim.copy(this.fwd); this.aimIdle = 9; this.assistPull = 0; this.overCeil = false; this.nearT = 0;
 };
 Player.prototype.place = function (pos, yaw, pitch) {
   this.pos.copy(pos);
   _pe.set(pitch || 0, yaw, 0, 'YXZ'); this.q.setFromEuler(_pe);
   this.axes(); this.vel.copy(this.fwd).multiplyScalar(this.speed);
-  this.prevFwd.copy(this.fwd);
+  this.prevFwd.copy(this.fwd); this.aim.copy(this.fwd);
 };
 Player.prototype.axes = function () {
   this.fwd.set(0, 0, -1).applyQuaternion(this.q); this.up.set(0, 1, 0).applyQuaternion(this.q); this.right.set(1, 0, 0).applyQuaternion(this.q);
@@ -3616,12 +3656,15 @@ Player.prototype.update = function (dt, W, ctl) {
   var turnSpd = clamp(this.speed / 95, 0.45, 1.12);
   var tm = S.turnMul * turnSpd * (this.braking ? 1.38 : 1) * (this.boosting ? 0.9 : 1);
   var lowSpd = this.speed < 55;
-  if (Game.opts.ctrl === 1) {
+  if (Game.opts.ctrl === 2) {
+    this.steerAim(dt, W, x, y, tm);
+  } else if (Game.opts.ctrl === 1) {
     // manual: stick x rolls, y pitches
     _pq.setFromAxisAngle(RIGHT, y * 1.3 * tm * dt); this.q.multiply(_pq);
     _pq.setFromAxisAngle(ZAX, -x * 2.8 * dt); this.q.multiply(_pq);
     var yawAssist = -x * 0.18 * tm * dt;
     _pq.setFromAxisAngle(UP, yawAssist); this.q.premultiply(_pq);
+    this.aim.copy(this.fwd);
   } else {
     var inverted = this.up.y < 0;
     var yawRate = -x * 1.02 * tm * (inverted ? -1 : 1);
@@ -3635,16 +3678,19 @@ Player.prototype.update = function (dt, W, ctl) {
     _pq.setFromAxisAngle(UP, yawRate * dt); this.q.premultiply(_pq);
     _pq.setFromAxisAngle(RIGHT, pitchRate * dt); this.q.multiply(_pq);
     _pq.setFromAxisAngle(ZAX, -rollRate * dt); this.q.multiply(_pq);
-    // gentle aim assist toward a soft-locked target near the boresight
-    if (Game.opts.assist && this.soft && this.soft.alive && Math.abs(x) + Math.abs(y) < 0.6) {
+    // aim assist toward a soft-locked target near the boresight
+    if (Game.opts.assist && this.soft && this.soft.alive && Math.abs(x) + Math.abs(y) < 0.85) {
       _pa.copy(this.soft.pos).sub(this.pos); var dist = _pa.length();
-      if (dist < 1100) {
+      if (dist < 1200) {
         _pa.addScaledVector(this.soft.vel, dist / 1000).normalize();
         var ang = Math.acos(clamp(_pa.dot(this.fwd), -1, 1));
-        if (ang < 7 * DEG && ang > 0.002) { _pb.crossVectors(this.fwd, _pa).normalize(); _pq.setFromAxisAngle(_pb, Math.min(ang, 0.32 * dt)); this.q.premultiply(_pq); }
+        if (ang < 10 * DEG && ang > 0.002) { _pb.crossVectors(this.fwd, _pa).normalize(); _pq.setFromAxisAngle(_pb, Math.min(ang, 0.5 * dt)); this.q.premultiply(_pq); }
       }
     }
+    this.axes(); this.aim.copy(this.fwd);
   }
+  this.axes();
+  if (Game.opts.assist) this.groundAssist(dt, W);
   // stall: nose falls
   this.stall = lowSpd;
   if (lowSpd) { _pa.crossVectors(this.fwd, _pb.set(0, -1, 0)); if (_pa.lengthSq() > 1e-6) { _pa.normalize(); _pq.setFromAxisAngle(_pa, 0.7 * dt * (55 - this.speed) / 25); this.q.premultiply(_pq); } }
@@ -3663,6 +3709,14 @@ Player.prototype.update = function (dt, W, ctl) {
     var cr = this.fwd.x * _pa.z - this.fwd.z * _pa.x;
     _pq.setFromAxisAngle(UP, (cr > 0 ? -1 : 1) * 0.9 * dt * clamp((hr - W.limit - 250) / 300, 0.2, 1)); this.q.premultiply(_pq);
   } else this.boundaryT = 0;
+  // soft ceiling: nothing worth seeing up there, ease the nose back down
+  var ceil = W.ceil || 1e9;
+  this.overCeil = this.pos.y > ceil - 140;
+  if (this.overCeil && this.fwd.y > -0.2) {
+    var ck = clamp((this.pos.y - ceil + 140) / 220, 0.15, 1);
+    _pa.crossVectors(this.fwd, UP); if (_pa.lengthSq() > 1e-6) { _pa.normalize(); _pq.setFromAxisAngle(_pa, -ck * 1.3 * dt); this.q.premultiply(_pq); this.aim.applyQuaternion(_pq); }
+  }
+  if (this.pos.y > ceil + 90) this.pos.y = ceil + 90;
   this.q.normalize(); this.axes();
 
   // turn rate & g estimate
@@ -3696,6 +3750,105 @@ Player.prototype.update = function (dt, W, ctl) {
   this.vel.copy(this.fwd).multiplyScalar(this.speed).add(this.side);
   this.pos.addScaledVector(this.vel, dt);
   this.post(dt, W);
+};
+
+/* ---- easy mode: the nose chases an aim point you place with swipes, the mouse or the stick ---- */
+var _ax = new V3(), _ay = new V3();
+Player.prototype.steerAim = function (dt, W, x, y, tm) {
+  var A = this.aim, S = this.stats;
+  // 1) swipe / mouse deltas move the aim point in world space and leave it there
+  var dx = IN.aimDX, dy = IN.aimDY; IN.aimDX = 0; IN.aimDY = 0;
+  if (IN.invertY) dy = -dy;
+  if (dx || dy) {
+    _pq.setFromAxisAngle(UP, -dx); A.applyQuaternion(_pq);
+    _ax.crossVectors(A, UP); if (_ax.lengthSq() > 1e-6) { _ax.normalize(); _pq.setFromAxisAngle(_ax, -dy); A.applyQuaternion(_pq); }
+    this.aimIdle = 0;
+  } else this.aimIdle += dt;
+  // 2) a held stick or keys points the aim off the nose; let go and the plane settles straight
+  var st = Math.abs(x) + Math.abs(y) > 0.03;
+  if (st) {
+    _ax.copy(this.fwd); _ax.y = 0; if (_ax.lengthSq() < 1e-4) _ax.copy(this.up).multiplyScalar(-Math.sign(this.fwd.y)), _ax.y = 0; _ax.normalize();
+    var el = Math.asin(clamp(this.fwd.y, -1, 1)) + y * 0.62;
+    el = clamp(el, -1.3, 1.3);
+    _pq.setFromAxisAngle(UP, -x * 0.8); _ax.applyQuaternion(_pq);
+    A.set(_ax.x * Math.cos(el), Math.sin(el), _ax.z * Math.cos(el));
+    this.aimIdle = 0;
+  }
+  A.normalize();
+  // keep the aim point ahead of the nose and away from straight up / down
+  if (A.y > 0.96 || A.y < -0.96) { A.y = clamp(A.y, -0.96, 0.96); var h = Math.sqrt(1 - A.y * A.y), L = Math.hypot(A.x, A.z) || 1; A.x *= h / L; A.z *= h / L; }
+  var off = Math.acos(clamp(A.dot(this.fwd), -1, 1)), maxOff = 80 * DEG;
+  if (off > maxOff) { _ay.crossVectors(this.fwd, A).normalize(); A.copy(this.fwd).applyAxisAngle(_ay, maxOff); off = maxOff; }
+  // 3) sticky aim: an enemy near the aim point pulls it onto its lead point
+  var best = null;
+  if (Game.opts.assist) {
+    var bA = 9 * DEG;
+    for (var i = 0; i < CB.enemies.length; i++) {
+      var e = CB.enemies[i]; if (!e.alive || !e.lockable) continue;
+      _ax.copy(e.pos).sub(this.pos); var d = _ax.length(); if (d > 1400 || d < 20) continue;
+      _ax.addScaledVector(e.vel, d / 1050).divideScalar(d);
+      var a = Math.acos(clamp(_ax.normalize().dot(A), -1, 1));
+      if (a < bA) { bA = a; best = e; _ay.copy(_ax); }
+    }
+    if (best) {
+      var pull = (this.aimIdle > 0.2 ? 1.6 : 0.7) * dt;
+      var ang = Math.acos(clamp(A.dot(_ay), -1, 1));
+      if (ang > 1e-4) { _ax.crossVectors(A, _ay).normalize(); A.applyAxisAngle(_ax, Math.min(ang, pull)); }
+    }
+  }
+  // 3b) hands off for a moment: the aim drifts back to level flight on its own
+  if (!best && this.aimIdle > 1.4 && Math.abs(A.y) > 0.01) {
+    var el0 = Math.asin(clamp(A.y, -1, 1)), el1 = el0 - Math.sign(el0) * Math.min(Math.abs(el0), 0.38 * dt);
+    var hl = Math.hypot(A.x, A.z);
+    if (hl > 1e-4) { A.x *= Math.cos(el1) / hl; A.z *= Math.cos(el1) / hl; A.y = Math.sin(el1); }
+  }
+  // 4) turn the nose toward the aim point: fast when far off, gentle as it arrives (no overshoot)
+  var err = Math.acos(clamp(A.dot(this.fwd), -1, 1));
+  if (err > 1e-4) {
+    var rate = Math.min(1.42 * tm, err * 3.4 + 0.04);
+    _ax.crossVectors(this.fwd, A).normalize();
+    _pq.setFromAxisAngle(_ax, Math.min(err, rate * dt)); this.q.premultiply(_pq);
+  }
+  this.axes();
+  // 5) bank into the turn, wings level once the nose is on the point
+  var lat = A.dot(this.right);
+  var lv = 1 - smooth(invLerp(0.8, 0.96, Math.abs(this.fwd.y)));
+  var tb = clamp(lat * 2.8, -1.25, 1.25);
+  var be = wrapAng(tb - this.bank());
+  _pq.setFromAxisAngle(ZAX, -clamp(be * 5, -4.5, 4.5) * lv * dt); this.q.multiply(_pq);
+};
+/* ground assist: look ahead along the flight path and lift the nose before the terrain does it for you */
+Player.prototype.groundAssist = function (dt, W) {
+  this.assistPull = 0;
+  if (this.gear || this.onGround || this.speed < 40) return;
+  var worst = 0, wx = 0, wz = 0, wt = 0;
+  for (var k = 1; k <= 12; k++) {
+    var t = k * 0.14, px = this.pos.x + this.vel.x * t, py = this.pos.y + this.vel.y * t, pz = this.pos.z + this.vel.z * t;
+    var g = W.surfaceAt(px, pz);
+    var b = W.baseAt ? W.baseAt(px, pz) : null; if (b && py > b.y - 6) g = Math.max(g, b.y);
+    var clr = py - g, want = 5 + t * 5;
+    if (clr < want) { var wv = (want - clr) / (want + 4) / (0.3 + t); if (wv > worst) { worst = wv; wx = px; wz = pz; wt = t; } }
+  }
+  if (worst <= 0) return;
+  var pull = clamp(worst, 0, 2.6);
+  this.assistPull = pull;
+  _ax.crossVectors(this.fwd, UP);
+  if (_ax.lengthSq() > 1e-6) { _ax.normalize(); _pq.setFromAxisAngle(_ax, pull * 1.7 * dt); this.q.premultiply(_pq); if (this.aim.y < this.fwd.y + 0.02) this.aim.applyQuaternion(_pq); }
+  // a wall too steep to climb over: also turn toward the lower side of it
+  if (pull > 0.5) {
+    var e = 14, gxp = W.surfaceAt(wx + e, wz), gxm = W.surfaceAt(wx - e, wz), gzp = W.surfaceAt(wx, wz + e), gzm = W.surfaceAt(wx, wz - e);
+    var gx = (gxp - gxm) / (2 * e), gz = (gzp - gzm) / (2 * e), gl = Math.hypot(gx, gz);
+    if (gl > 0.6) {
+      // which way is downhill relative to the wing? turn that way
+      var side = -(gx * this.right.x + gz * this.right.z) / gl;
+      var yr = clamp(side * 2.2, -1, 1) * Math.min(1, pull) * 1.6 * dt;
+      _pq.setFromAxisAngle(UP, -yr); this.q.premultiply(_pq); this.aim.applyQuaternion(_pq);
+    }
+  }
+  this.axes();
+  // last resort: skim instead of crashing when the ground is right there
+  var g0 = W.surfaceAt(this.pos.x, this.pos.z), b0 = W.baseAt ? W.baseAt(this.pos.x, this.pos.z) : null;
+  if (!b0 && this.pos.y - g0 < 3.2 && this.fwd.y < 0.05) this.pos.y = g0 + 3.2;
 };
 
 Player.prototype.doRoll = function (dir) {
@@ -3786,9 +3939,10 @@ Player.prototype.crash = function (gy, kind, W) {
   AU.sfx('expl', { size: 1.3 }); FX.addShake(1);
   var yaw = Math.atan2(-this.fwd.x, -this.fwd.z);
   this.pos.y = gy + 7;
-  this.reorient(yaw, 0.32);
+  this.reorient(yaw, 0.32); this.aim.copy(this.fwd);
   this.speed = Math.max(this.speed, 90);
-  this.damage(kind === 'water' ? 26 : 34, 'crash', true);
+  var soft = Game.opts.assist ? 0.55 : 1;
+  this.damage((kind === 'water' ? 26 : 34) * soft, 'crash', true);
   this.inv = Math.max(this.inv, 1.2);
 };
 Player.prototype.bump = function (c, W) {
@@ -3815,9 +3969,9 @@ Player.prototype.bounceOff = function (nx, nz) {
   var fx = this.fwd.x, fz = this.fwd.z, d = fx * nx + fz * nz;
   if (d < 0) { fx -= 2 * d * nx; fz -= 2 * d * nz; }
   var yaw = Math.atan2(-fx, -fz);
-  this.reorient(yaw, Math.max(0.1, this.pitch()));
+  this.reorient(yaw, Math.max(0.1, this.pitch())); this.aim.copy(this.fwd);
   FX.explode(this.pos, 0.8, {}); AU.sfx('expl', { size: 0.8 }); FX.addShake(0.8);
-  this.damage(28, 'crash', true);
+  this.damage(28 * (Game.opts.assist ? 0.6 : 1), 'crash', true);
   this.inv = Math.max(this.inv, 1.0);
 };
 Player.prototype.damage = function (amt, src, force) {
@@ -3860,7 +4014,7 @@ function gunPattern(n) {
 Player.prototype.weapons = function (dt, ctl) {
   if (this.dead || this.onGround) { this.laserOn = false; return; }
   var S = this.stats;
-  var od = S.overdrive ? 1.5 : 1;
+  var od = (S.overdrive ? 1.5 : 1) * (JU.fever ? 1.7 : 1);
   // guns
   this.gunCd -= dt; this.gunFlash = Math.max(0, (this.gunFlash || 0) - dt);
   var autoFire = ctl.autoFire && this.soft && this.soft.alive && this.softAngle < 5 * DEG && this.softDist < 900;
@@ -3877,7 +4031,8 @@ Player.prototype.weapons = function (dt, ctl) {
       _pa.set(m[0], m[1], m[2]).applyQuaternion(this.q).add(this.pos);
       _pb.copy(aimP).sub(_pa).normalize();
       if (mounts.length > 5) { _pb.x += rnd(-0.012, 0.012); _pb.y += rnd(-0.012, 0.012); _pb.normalize(); }
-      CB.firePlayerBullet(_pa, _pb, 1050, this.vel, S.gunDmg, S.pierce, S.explosive, S.homing, S.bulletW);
+      if (JU.fever) CB.firePlayerBullet(_pa, _pb, 1150, this.vel, S.gunDmg * 1.4, S.pierce, S.explosive, Math.max(S.homing, 1), S.bulletW + 0.7);
+      else CB.firePlayerBullet(_pa, _pb, 1050, this.vel, S.gunDmg, S.pierce, S.explosive, S.homing, S.bulletW);
     }
     if (Math.random() < 0.5) { _pa.set(0, -0.3, -8).applyQuaternion(this.q).add(this.pos); FX.spawn(_pa.x, _pa.y, _pa.z, this.vel.x, this.vel.y, this.vel.z, 3, 4, 0.04, SPR.MUZZLE, 1, 1, 0.95, 0.7, 1.2); }
     AU.sfx('gun', { vol: 0.8 });
@@ -3914,7 +4069,7 @@ Player.prototype.updateLocks = function (dt, ctl) {
   if (best !== this.soft) { this.soft = best; this.softT = 0; }
   if (best) {
     _pa.copy(best.pos).sub(this.pos); this.softDist = _pa.length(); this.softAngle = Math.acos(clamp(_pa.dot(this.fwd) / this.softDist, -1, 1));
-    if (this.softAngle < 13 * DEG) { var o = this.softT; this.softT += dt; if (o < S.lockTime && this.softT >= S.lockTime) AU.sfx('locked'); }
+    if (this.softAngle < 16 * DEG) { var o = this.softT; this.softT += dt; if (o < S.lockTime && this.softT >= S.lockTime) AU.sfx('locked'); }
     else this.softT = 0;
   }
   // painting (hold missile button)
@@ -3927,7 +4082,7 @@ Player.prototype.updateLocks = function (dt, ctl) {
       for (i = 0; i < list.length; i++) {
         var en = list[i]; if (!en.alive || !en.lockable) continue;
         _pa.copy(en.pos).sub(this.pos); var dd = _pa.length(); if (dd > 2100) continue;
-        var aa = Math.acos(clamp(_pa.dot(this.fwd) / dd, -1, 1)); if (aa > 26 * DEG) continue;
+        var aa = Math.acos(clamp(_pa.dot(this.fwd) / dd, -1, 1)); if (aa > 32 * DEG) continue;
         var n = this.locksOn(en), sc = n * 3 + aa * 2 + dd / 2500;
         if (sc < cs) { cs = sc; cand = en; }
       }
@@ -5420,6 +5575,8 @@ var HUD_COLORS = [['#8dff9a', '#3f8a4a'], ['#ffc85a', '#8a6420'], ['#7fe8ff', '#
         for (var q = 0; q < 4; q++) { var sx = q & 1 ? 1 : -1, sy = q & 2 ? 1 : -1; for (var d = 4; d <= 7; d++) PX.fill(hx + sx * d, hy + sy * d, 1, 1); }
       }
       drawMarkers(P, W, top);
+      JU.drawHud(ctx, P, top);
+      drawAim(P, cock);
       drawPopups(top);
       if (cock) drawFlightSymbology(P, W, top); else drawChaseReticle(P);
       drawLanding(P, W, top);
@@ -5493,6 +5650,25 @@ var HUD_COLORS = [['#8dff9a', '#3f8a4a'], ['#ffc85a', '#8a6420'], ['#7fe8ff', '#
     if (S.laser) T(P.overheat ? 'LSR HOT' : 'LSR ' + Math.round((1 - P.heat) * 100), cx + hw - 2, cy + ht - 8, P.overheat ? C.red : '#ff7ae0', 1, 'right');
   }
   function box(x, y, w, h) { PX.col('rgba(0,0,0,0.35)'); PX.fill(x, y, w, h); PX.col(HUD.col); PX.rect(x, y, w, h); }
+
+  /* ---------- easy mode: where the nose is heading ---------- */
+  var oA = {}, oB = {};
+  function drawAim(P, cock) {
+    if (Game.opts.ctrl !== 2 || P.onGround) return;
+    var off = Math.acos(clamp(P.aim.dot(P.fwd), -1, 1));
+    if (off < 1.2 * DEG) return;
+    if (!projectToHud(_v1.copy(P.pos).addScaledVector(P.aim, 600), oA)) return;
+    var hasB = projectToHud(_v2.copy(P.pos).addScaledVector(P.fwd, 600), oB);
+    var col = '#ffffff';
+    if (hasB) {
+      // dotted lead line from the nose to the aim point
+      var dx = oA.x - oB.x, dy = oA.y - oB.y, L = Math.hypot(dx, dy), n = Math.floor(L / 5);
+      PX.col(HUD.dim);
+      for (var i = 2; i < n - 1; i++) PX.fill(Math.round(oB.x + dx * i / n), Math.round(oB.y + dy * i / n), 1, 1);
+    }
+    PX.col(col); PX.circle(oA.x, oA.y, 5);
+    PX.col(HUD.col); PX.fill(Math.round(oA.x), Math.round(oA.y), 1, 1);
+  }
 
   /* ---------- chase view reticle ---------- */
   function drawChaseReticle(P) {
@@ -5684,10 +5860,13 @@ var HUD_COLORS = [['#8dff9a', '#3f8a4a'], ['#ffc85a', '#8a6420'], ['#7fe8ff', '#
     // score
     var sx = iw - 6, sy = 6;
     if (Game.mode !== 'title') {
-      T(fmtNum(Game.score), sx, sy, '#ffffff', 2, 'right');
-      T('SCORE', sx, sy + 13, HUD.dim, 1, 'right');
+      var pop = JU.scorePop > 0.02 ? 1 : 0;
+      T(fmtNum(Math.round(JU.shown)), sx, sy - pop, JU.fever ? '#ffd84a' : '#ffffff', 2 + pop, 'right');
+      T(JU.fever ? 'SCORE x2' : 'SCORE', sx, sy + 13 + pop * 5, JU.fever ? '#ff6af0' : HUD.dim, 1, 'right');
+      JU.drawGauge(T, 6, sy + (Game.timerShow ? 46 : 22));
       if (Game.timerShow) { var tt = Game.timerShow(); T(tt.text, 6, sy + 22, tt.col || '#ffffff', 2); T(tt.label || 'TIME', 6, sy + 35, HUD.dim); }
     }
+    if (P.overCeil && !P.outside) { if (Cockpit.blink) T('ALTITUDE LIMIT', cx, Math.round(ih * 0.3), C.amb, 2, 'center'); T('高度を下げろ', cx, Math.round(ih * 0.3) + 14, C.amb, 1, 'center'); }
     if (P.outside) { if (Cockpit.blink) T('RETURN TO AREA', cx, Math.round(ih * 0.3), C.red, 2, 'center'); T(fmtDist(Math.hypot(P.pos.x, P.pos.z) - W.limit) + ' OUT', cx, Math.round(ih * 0.3) + 14, C.red, 1, 'center'); }
   }
   /* ---------- alerts ---------- */
@@ -5774,6 +5953,250 @@ var HUD_COLORS = [['#8dff9a', '#3f8a4a'], ['#ffc85a', '#8a6420'], ['#7fe8ff', '#
   }
 })();
 
+/* ---- 13_juice.js ---- */
+/* ============================================================
+   juice: fever, medals, kill punch, near misses, speed lines
+   everything that makes a kill feel like a kill
+   ============================================================ */
+var JU = {
+  gauge: 0, fever: false, feverT: 0, feverLen: 9, feverScore: 0, feverKills: 0, feverN: 0,
+  medals: [], shown: 0, scorePop: 0, nearCd: 0, idleT: 0,
+  pick: 0, pickT: 0, streakIdx: 0, lines: [], beat: 0, perfects: 0
+};
+(function () {
+  var STREAK = [[3, 'NICE', '#7dff8a'], [5, 'GREAT', '#5ee8ff'], [8, 'EXCELLENT', '#ffd84a'], [12, 'AMAZING', '#ffb13b'], [16, 'INCREDIBLE', '#ff8a3a'],
+    [20, 'UNSTOPPABLE', '#ff6af0'], [30, 'GODLIKE', '#ff4a6a'], [45, 'LEGENDARY', '#ffffff'], [70, 'BEYOND', '#ffffff']];
+  var MED = 160, _m = new V3(), _n = new V3();
+
+  JU.reset = function () {
+    JU.gauge = 0; JU.fever = false; JU.feverT = 0; JU.feverScore = 0; JU.feverKills = 0;
+    JU.medals.length = 0; JU.shown = Game.score || 0; JU.scorePop = 0; JU.nearCd = 0; JU.idleT = 0;
+    JU.pick = 0; JU.pickT = 0; JU.streakIdx = 0; JU.lines.length = 0; JU.perfects = 0;
+    JU.setTint(0);
+  };
+  JU.scoreMul = function () { return JU.fever ? 2 : 1; };
+
+  /* ---------- fever ---------- */
+  JU.addGauge = function (v) {
+    if (Game.mode === 'title' || !PL || PL.dead) return;
+    JU.idleT = 0;
+    if (JU.fever) { JU.feverT = Math.min(JU.feverLen + 3, JU.feverT + v * 4); return; }
+    JU.gauge = Math.min(1, JU.gauge + v);
+    if (JU.gauge >= 1) JU.startFever();
+  };
+  JU.startFever = function () {
+    JU.fever = true; JU.feverT = JU.feverLen; JU.gauge = 1; JU.feverScore = Game.score; JU.feverKills = 0; JU.feverN++;
+    FX.slowmo(0.55, 0.22); FX.hitstop = Math.max(FX.hitstop, 0.08);
+    GFX.flash = 0.6; GFX.flashCol.setRGB(1, 0.95, 0.7);
+    FX.addShake(0.6);
+    HUD.flash('FEVER!!', '#ffd84a', 4, 'SCORE x2   FIRE RATE UP   INFINITE BOOST', 1.8);
+    AU.sfx('fever');
+    if (PL) {
+      PL.boostE = 1;
+      for (var i = 0; i < 26; i++) {
+        var a = i / 26 * TAU;
+        FX.spawn(PL.pos.x, PL.pos.y, PL.pos.z, Math.cos(a) * 90, rnd(-20, 20), Math.sin(a) * 90, 2.5, 0.5, 0.6, SPR.STAR, 1, 1, rnd(0.6, 1), rnd(0.2, 0.9), 1.4, { drag: 2 });
+      }
+      FX.spawn(PL.pos.x, PL.pos.y, PL.pos.z, 0, 0, 0, 8, 160, 0.45, SPR.RING, 1, 1, 0.85, 0.3, 1.2, { rot: 0 });
+    }
+  };
+  JU.endFever = function () {
+    JU.fever = false; JU.gauge = 0; JU.setTint(0);
+    var got = Game.score - JU.feverScore;
+    Game.toast('FEVER END   +' + fmtNum(got) + '   ' + JU.feverKills + ' KILLS');
+    AU.sfx('feverEnd');
+  };
+  // fever saturates the picture; the area's own grade is restored afterwards
+  var baseSat = 1, tinted = false;
+  JU.worldChanged = function () { tinted = false; };
+  JU.setTint = function (k) {
+    if (!GFX.post) return;
+    var u = GFX.post.mat.uniforms;
+    if (k <= 0) { if (tinted) { u.uSat.value = baseSat; tinted = false; } return; }
+    if (!tinted) { baseSat = u.uSat.value; tinted = true; }
+    u.uSat.value = baseSat * (1 + 0.32 * k);
+  };
+
+  /* ---------- kill punch ---------- */
+  JU.onKill = function (e, big, pts) {
+    var P = PL; if (!P) return;
+    var d = e.pos.distanceTo(P.pos);
+    // flash + freeze frame, stronger up close and for big targets
+    var near = clamp(1.2 - d / 900, 0.2, 1);
+    GFX.flash = Math.max(GFX.flash, (big ? 0.55 : 0.28) * near); GFX.flashCol.setRGB(1, 0.82, 0.55);
+    FX.hitstop = Math.max(FX.hitstop, big ? 0.11 : 0.055);
+    FX.addShake((big ? 0.5 : 0.22) * near);
+    // shockwave + sparks
+    var s = big ? 2.2 : 1;
+    FX.spawn(e.pos.x, e.pos.y, e.pos.z, 0, 0, 0, 6 * s, 70 * s, 0.32, SPR.RING, 1, 1, 0.9, 0.55, 1.3, { rot: 0 });
+    for (var i = 0; i < (big ? 26 : 12); i++) FX.spawn(e.pos.x, e.pos.y, e.pos.z, rnd(-1, 1) * 120 * s, rnd(-0.6, 1) * 110 * s, rnd(-1, 1) * 120 * s, 1.6 * s, 0.4, rnd(0.25, 0.55), SPR.SPARK, 1, 1, rnd(0.75, 1), rnd(0.3, 0.6), 1.4, { drag: 3.5 });
+    AU.sfx('thump', { vol: near, big: big });
+    // medals burst out and home in
+    var n = big ? 14 : e.type === 'drone' ? 3 : 6;
+    if (JU.fever) n = Math.round(n * 1.6);
+    for (var k = 0; k < n && JU.medals.length < MED; k++) {
+      JU.medals.push({ x: e.pos.x, y: e.pos.y, z: e.pos.z, vx: rnd(-1, 1) * 70 + e.vel.x * 0.4, vy: rnd(-0.4, 1.2) * 60 + e.vel.y * 0.4, vz: rnd(-1, 1) * 70 + e.vel.z * 0.4, t: 0, ph: rnd(0, TAU), v: big ? 3 : 1 });
+    }
+    // streak names
+    var c = Game.combo;
+    for (var si = STREAK.length - 1; si >= 0; si--) {
+      if (c === STREAK[si][0]) { HUD.flash(STREAK[si][1], STREAK[si][2], c >= 20 ? 4 : 3, c + ' CHAIN   SCORE x' + Game.comboMul().toFixed(1), 1.3); AU.sfx('streak', { n: si }); break; }
+    }
+    if (JU.fever) JU.feverKills++;
+    JU.addGauge(big ? 0.28 : 0.13 + Math.min(0.08, c * 0.005));
+  };
+  JU.onMulti = function (n) { JU.addGauge(0.06 * n); };
+  JU.onRing = function (perfect) { JU.addGauge(perfect ? 0.12 : 0.07); };
+  // ring gate: kick of speed, burst, and a PERFECT for threading the middle
+  JU.ringPass = function (off) {
+    var P = PL; if (!P) return false;
+    var perfect = off !== undefined && off < 0.42;
+    P.speed = Math.max(P.speed, perfect ? 215 : 185);
+    P.boostE = Math.min(1, P.boostE + (perfect ? 0.35 : 0.2));
+    FX.spawn(P.pos.x, P.pos.y, P.pos.z, 0, 0, 0, 10, perfect ? 110 : 70, 0.4, SPR.RING, 1, perfect ? 1 : 0.4, 1, perfect ? 0.6 : 1, 1.2, { rot: 0 });
+    for (var i = 0; i < (perfect ? 22 : 10); i++) {
+      var a = i / (perfect ? 22 : 10) * TAU;
+      _m.set(Math.cos(a) * 14, Math.sin(a) * 14, -10).applyQuaternion(P.q).add(P.pos);
+      FX.spawn(_m.x, _m.y, _m.z, P.vel.x * 0.6 + rnd(-30, 30), P.vel.y * 0.6 + rnd(-30, 30), P.vel.z * 0.6 + rnd(-30, 30), 2, 0.3, 0.5, perfect ? SPR.STAR : SPR.SPARK, 1, perfect ? 1 : 0.5, 1, perfect ? 0.7 : 1, 1.3, { drag: 2.5 });
+    }
+    GFX.flash = Math.max(GFX.flash, perfect ? 0.4 : 0.18); GFX.flashCol.setRGB(perfect ? 1 : 0.5, 1, 1);
+    FX.addShake(perfect ? 0.25 : 0.1);
+    if (perfect) {
+      JU.perfects++;
+      FX.popup(_m.copy(P.pos).addScaledVector(P.fwd, 50).addScaledVector(P.up, 10), JU.perfects > 1 ? 'PERFECT x' + JU.perfects : 'PERFECT', '#ffffff', true);
+      AU.sfx('perfect');
+    } else JU.perfects = 0;
+    JU.onRing(perfect);
+    return perfect;
+  };
+  // wave clear: every medal still in the air comes home at once
+  JU.waveClear = function () {
+    JU.vacuum();
+    FX.slowmo(0.7, 0.35);
+    GFX.flash = Math.max(GFX.flash, 0.35); GFX.flashCol.setRGB(1, 1, 1);
+    JU.addGauge(0.15);
+  };
+
+  /* ---------- per frame ---------- */
+  JU.update = function (dt, P, W) {
+    if (!P || Game.mode === 'title') return;
+    JU.beat += dt;
+    // score counter rolls up instead of jumping
+    var diff = Game.score - JU.shown;
+    if (diff > 0) { JU.shown += Math.max(1, diff * Math.min(1, dt * 9)); if (JU.shown > Game.score) JU.shown = Game.score; JU.scorePop = Math.min(0.18, JU.scorePop + dt * 2); }
+    else { JU.shown = Game.score; JU.scorePop = Math.max(0, JU.scorePop - dt); }
+    // fever
+    if (JU.fever) {
+      JU.feverT -= dt;
+      P.boostE = 1;
+      JU.setTint(0.6 + 0.4 * Math.sin(JU.beat * 10));
+      if (Game.frame % 2 === 0 && !P.dead) {
+        var hue = (JU.beat * 2) % 1, col = hsv(hue);
+        for (var w = -1; w <= 1; w += 2) {
+          _m.set(w * 5.4, 0, 2.5).applyQuaternion(P.q).add(P.pos);
+          FX.spawn(_m.x, _m.y, _m.z, 0, 0, 0, 1.4, 0.4, 0.55, SPR.ORB, 1, col[0], col[1], col[2], 1.2, { apow: 1 });
+        }
+      }
+      if (JU.feverT <= 0) JU.endFever();
+    } else {
+      JU.idleT += dt;
+      if (JU.idleT > 8) JU.gauge = Math.max(0, JU.gauge - dt * 0.015);
+    }
+    // low flying keeps the meter alive
+    if (P.lowLv && !P.dead) JU.addGauge(dt * 0.012 * P.lowLv);
+    // near misses: skim past buildings, pillars and rocks without touching
+    JU.nearCd -= dt;
+    if (!P.dead && !P.onGround && P.speed > 95 && JU.nearCd <= 0 && W.collide(P.pos.x, P.pos.y, P.pos.z, 17) && !W.collide(P.pos.x, P.pos.y, P.pos.z, 5)) {
+      JU.nearCd = 0.9;
+      var pts = Game.addScore(150, null);
+      FX.popup(_m.copy(P.pos).addScaledVector(P.fwd, 40).addScaledVector(P.up, 6), 'NEAR MISS +' + pts, '#7fe8ff');
+      AU.sfx('whoosh'); FX.addShake(0.18); GFX.flash = Math.max(GFX.flash, 0.12); GFX.flashCol.setRGB(0.7, 0.95, 1);
+      JU.addGauge(0.07);
+    }
+    // medals
+    JU.pickT -= dt; if (JU.pickT <= 0) JU.pick = 0;
+    for (var i = JU.medals.length - 1; i >= 0; i--) {
+      var m = JU.medals[i]; m.t += dt;
+      if (m.t < 0.3) { var dd = Math.exp(-2.5 * dt); m.vx *= dd; m.vy = m.vy * dd - 30 * dt; m.vz *= dd; }
+      else {
+        // home in, faster and faster
+        _n.set(P.pos.x - m.x, P.pos.y - m.y, P.pos.z - m.z); var L = _n.length();
+        if (L < 7 || P.dead) { if (!P.dead) collect(m); JU.medals.splice(i, 1); continue; }
+        var sp = 90 + (m.t - 0.3) * 520 + P.speed;
+        _n.multiplyScalar(1 / L);
+        var k = Math.min(1, dt * 9);
+        m.vx += (_n.x * sp - m.vx) * k; m.vy += (_n.y * sp - m.vy) * k; m.vz += (_n.z * sp - m.vz) * k;
+      }
+      m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt;
+      if (m.t > 6) JU.medals.splice(i, 1);
+    }
+  };
+  function collect(m) {
+    JU.pick++; JU.pickT = 0.6;
+    var v = m.v * 10 * (JU.fever ? 2 : 1);
+    Game.score += Math.round(v * Game.comboMul());
+    Game.addCredits(m.v);
+    AU.sfx('medal', { n: JU.pick });
+  }
+  JU.vacuum = function () { JU.medals.forEach(function (m) { m.t = Math.max(m.t, 0.3); }); };
+  function hsv(h) {
+    var i = Math.floor(h * 6), f = h * 6 - i, q = 1 - f;
+    switch (i % 6) { case 0: return [1, f, 0.2]; case 1: return [q, 1, 0.2]; case 2: return [0.2, 1, f]; case 3: return [0.2, q, 1]; case 4: return [f, 0.2, 1]; default: return [1, 0.2, q]; }
+  }
+
+  /* ---------- 3D draw: medals ---------- */
+  JU.draw = function () {
+    var bb = FX.bbNoFog;
+    for (var i = 0; i < JU.medals.length; i++) {
+      var m = JU.medals[i], tw = 0.55 + 0.45 * Math.abs(Math.sin(m.ph + m.t * 9));
+      var big = m.v > 1;
+      bb.push(m.x, m.y, m.z, (big ? 3.6 : 2.6) * (0.7 + tw * 0.5), SPR.COIN, 1, big ? 0.6 : 0.86, big ? 0.25 : 0.3, 1, 0);
+      if (tw > 0.95) bb.push(m.x, m.y, m.z, big ? 7 : 5, SPR.STAR, 1, 1, 0.8, 0.9, m.t * 3);
+    }
+  };
+
+  /* ---------- HUD: speed lines, fever frame, gauge ---------- */
+  JU.drawHud = function (ctx, P, top) {
+    if (!P || P.dead) return;
+    var iw = GFX.iw, ih = GFX.ih, cx = iw / 2, cy = Math.min(ih / 2, top * 0.5);
+    // speed lines: boost, very low flight, fever
+    var sp = (P.boosting ? 0.75 : 0) + (P.lowLv >= 2 ? 0.45 : P.lowLv ? 0.2 : 0) + (JU.fever ? 0.6 : 0);
+    sp = Math.min(1.2, sp);
+    var want = Math.round(sp * 26);
+    while (JU.lines.length < want) JU.lines.push({ a: rnd(0, TAU), r: rnd(0.35, 0.9), v: rnd(0.9, 1.6), l: rnd(0.08, 0.2) });
+    if (JU.lines.length > want) JU.lines.length = want;
+    if (want) {
+      var R = Math.hypot(iw, ih) * 0.55;
+      for (var i = 0; i < JU.lines.length; i++) {
+        var L = JU.lines[i]; L.r += L.v * (1 / 60) * (0.8 + sp);
+        if (L.r > 1.1) { L.r = rnd(0.35, 0.5); L.a = rnd(0, TAU); }
+        var r0 = L.r * R, r1 = (L.r + L.l) * R, ca = Math.cos(L.a), sa = Math.sin(L.a);
+        ctx.globalAlpha = clamp((L.r - 0.35) * 2.2, 0, 0.55);
+        PX.col(JU.fever ? (i % 3 === 0 ? '#ffd84a' : i % 3 === 1 ? '#ff6af0' : '#ffffff') : '#ffffff');
+        PX.line(cx + ca * r0, cy + sa * r0 * 0.8, cx + ca * r1, cy + sa * r1 * 0.8);
+      }
+      ctx.globalAlpha = 1;
+    }
+    // fever frame pulses on the beat
+    if (JU.fever) {
+      var ph = (JU.beat * 2.5) % 1, th = ph < 0.5 ? 3 : 2;
+      var cols = ['#ffd84a', '#ff6af0', '#5ee8ff'], c = cols[Math.floor(JU.beat * 5) % 3];
+      ctx.globalAlpha = 0.75; PX.col(c);
+      PX.fill(0, 0, iw, th); PX.fill(0, ih - th, iw, th); PX.fill(0, 0, th, ih); PX.fill(iw - th, 0, th, ih);
+      ctx.globalAlpha = 1;
+    }
+  };
+  JU.drawGauge = function (T, x, y) {
+    // fever meter, top left under the timer
+    var w = 58, f = JU.fever ? clamp(JU.feverT / JU.feverLen, 0, 1) : JU.gauge;
+    var full = JU.fever, blink = (JU.beat * 8) % 1 < 0.5, ready = !full && JU.gauge > 0.8;
+    T(full ? 'FEVER ' + Math.ceil(JU.feverT) : ready ? 'FEVER READY' : 'FEVER', x, y, full ? '#ffd84a' : ready && blink ? '#ffffff' : '#c89a50');
+    PX.col('rgba(0,0,0,0.55)'); PX.fill(x - 1, y + 7, w + 2, 6);
+    PX.col(full ? (blink ? '#ffd84a' : '#ff6af0') : ready && blink ? '#ffffff' : '#ffb13b');
+    PX.fill(x, y + 8, Math.round(w * f), 4);
+  };
+})();
+
 /* ---- 14_game.js ---- */
 /* ============================================================
    game core: loop, camera, scoring, world switching
@@ -5810,6 +6233,11 @@ var Game = {
     CB.clear(); FX.clear();
     var W = buildWorld(id);
     Game.world = W;
+    // soft ceiling a good way above the highest ground: the action is down low
+    var top = -1e9, n = 24;
+    for (var i = 0; i <= n; i++) for (var j = 0; j <= n; j++) top = Math.max(top, W.surfaceAt(-W.limit + i / n * 2 * W.limit, -W.limit + j / n * 2 * W.limit));
+    W.ceil = Math.max(1300, top + 900);
+    JU.worldChanged();
     WX.set(W.A.weather || 'clear');
     return W;
   };
@@ -5827,9 +6255,14 @@ var Game = {
     Game.score = 0; Game.combo = 0; Game.comboT = 0; Game.comboMax = 0; Game.kills = 0; Game.shots = 0; Game.hits = 0; Game.reflects = 0; Game.runCredits = 0;
     Game.markers = []; Game.hudExtra = null; Game.timerShow = null; Game.landBase = null; Game.mission = null; Game.bossHull = null; Game.peers = null;
     multi = 0; lowAcc = 0; lowMilestone = 0;
+    JU.reset();
     Game.running = true; Game.paused = false;
     IN.enabled = ctrl.mode !== 'title';
     if (ctrl.start) ctrl.start();
+    if (ctrl.mode !== 'title' && Game.opts.ctrl === 2 && (Save.data.hintN || 0) < 4) {
+      Save.data.hintN = (Save.data.hintN || 0) + 1;
+      Game.toast(IN.touch ? '右半分スワイプで照準 / 左ドラッグで旋回 / 手を離すと水平に戻る' : 'マウス / 矢印キーで照準 / 手を離すと水平に戻る / 地面は自動回避');
+    }
   };
   Game.respawn = function (pos, yaw, pitch, stats) {
     if (stats) PL.stats = stats;
@@ -5848,7 +6281,7 @@ var Game = {
   Game.comboMul = function () { return 1 + Math.min(Game.combo, 50) * 0.1; };
   Game.lowMul = function (lv) { return [1, 1.5, 2, 3][lv || 0]; };
   Game.addScore = function (base, pos, col, big) {
-    var pts = Math.round(base * Game.comboMul() * Game.lowMul(PL.lowLv) * (PL.stats.scoreMul || 1));
+    var pts = Math.round(base * Game.comboMul() * Game.lowMul(PL.lowLv) * (PL.stats.scoreMul || 1) * JU.scoreMul());
     Game.score += pts;
     if (pos) FX.popup(pos, '+' + fmtNum(pts), col || '#ffd84a', big);
     return pts;
@@ -5862,10 +6295,9 @@ var Game = {
     Game.addCredits(e.cr * (1 + Math.min(Game.combo, 30) * 0.02));
     var t = Game.time;
     multi = t - lastKillT < 0.8 ? multi + 1 : 1; lastKillT = t;
-    if (multi >= 2) { var nm = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'PENTA KILL'][multi] || ('MULTI KILL x' + multi); HUD.flash(nm, multi >= 4 ? '#ff6af0' : '#ffd84a', multi >= 4 ? 3 : 2, '+' + (multi * 100) + ' BONUS', 1.2); Game.score += multi * 100; }
-    FX.hitstop = Math.max(FX.hitstop, big ? 0.09 : 0.035);
     AU.sfx('combo', { n: Game.combo });
-    if ([10, 20, 30, 50, 75, 100].indexOf(Game.combo) >= 0) { HUD.flash('CHAIN ' + Game.combo, '#ffd84a', 3, 'SCORE x' + Game.comboMul().toFixed(1), 1.4); AU.sfx('levelup'); }
+    JU.onKill(e, big, pts);
+    if (multi >= 2) { var nm = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'PENTA KILL'][multi] || ('MULTI KILL x' + multi); HUD.flash(nm, multi >= 4 ? '#ff6af0' : '#ffd84a', multi >= 4 ? 4 : 3, '+' + (multi * 100 * JU.scoreMul()) + ' BONUS', 1.2); Game.score += multi * 100 * JU.scoreMul(); JU.onMulti(multi); AU.sfx('streak', { n: Math.min(8, multi + 1) }); }
     if (PL.lowLv && !e.ground) FX.popup(_v1.copy(e.pos).add(_v2.set(0, 12, 0)), 'LOW ALT KILL', '#5ee8ff');
     if (Game.ctrl && Game.ctrl.onKill) Game.ctrl.onKill(e, src, pts);
     if (typeof Net !== 'undefined' && Net.active) Net.onLocalKill(e);
@@ -5907,7 +6339,9 @@ var Game = {
 
   /* ---------- control state ---------- */
   function buildCtl(dt) {
+    IN.aimMode = Game.opts.ctrl === 2;
     IN.poll(dt);
+    if (!Game.running || Game.paused) { IN.aimDX = 0; IN.aimDY = 0; }
     ctl.x = IN.x; ctl.y = IN.y; ctl.fire = IN.fire; ctl.msl = IN.msl; ctl.sp = IN.sp; ctl.boost = IN.boost; ctl.brake = IN.brake;
     ctl.autoFire = Game.opts.autoFire || (IN.mode === 'touch' && Game.opts.autoFire !== false && Game.opts.touchAuto);
     if (Game.ctrl && Game.ctrl.autopilot) Game.ctrl.autopilot(ctl, dt);
@@ -5934,6 +6368,7 @@ var Game = {
     else deathT += rdt;
     CB.update(dt, W);
     if (Game.ctrl && Game.ctrl.update) Game.ctrl.update(dt);
+    JU.update(dt, P, W);
     // combo decay
     if (Game.combo > 0) { Game.comboT -= dt; if (Game.comboT <= 0) { if (Game.combo >= 5) Game.toast('CHAIN END  ' + Game.combo); Game.combo = 0; } }
     Game.comboPop = Math.max(0, Game.comboPop - dt);
@@ -5944,7 +6379,7 @@ var Game = {
       var ms = [3, 6, 10, 15, 20, 30, 45, 60];
       if (lowMilestone < ms.length && P.lowT >= ms[lowMilestone]) {
         var bonus = 150 * (lowMilestone + 1);
-        Game.score += bonus; HUD.flash('LOW ALT ' + ms[lowMilestone] + 's', '#5ee8ff', 2, '+' + bonus, 1.1); AU.sfx('ring');
+        Game.score += bonus; HUD.flash('LOW ALT ' + ms[lowMilestone] + 's', '#5ee8ff', 2, '+' + bonus, 1.1); AU.sfx('ring'); JU.addGauge(0.1);
         lowMilestone++;
       }
     } else if (!P.lowLv) lowMilestone = 0;
@@ -6078,6 +6513,7 @@ var Game = {
       WX.update(rdt, cam, PL.vel);
       if (Game.ctrl && Game.ctrl.draw) Game.ctrl.draw(cam);
       if (typeof Net !== 'undefined' && Net.active) Net.draw(cam);
+      JU.draw();
     }
     FX.bb.end(); FX.lines.end(); FX.bbNoFog.end();
     GFX.render(Game.view === 'cockpit' && Game.running && PL && !PL.dead && Game.mode !== 'title');
@@ -6300,7 +6736,8 @@ RingCourse.prototype.check = function (a, b) {
   if ((da <= 0 && db > 0) || (da >= 0 && db < 0)) {
     var t = da / (da - db);
     _v3.copy(a).lerp(b, t).sub(g.pos);
-    if (_v3.length() < g.r * 1.25) { g.done = true; this.idx++; return true; }
+    this.lastOff = _v3.length() / g.r;
+    if (this.lastOff < 1.25) { g.done = true; this.idx++; return true; }
   }
   return false;
 };
@@ -6542,9 +6979,9 @@ Mission.prototype.update = function (dt) {
   if (this.course) {
     this.course.update(this.t);
     if (this.course.check(P.prevPos, P.pos)) {
-      AU.sfx('ring'); Game.addScore(200, P.pos, '#5ef0ff');
+      AU.sfx('ring'); var perf = JU.ringPass(this.course.lastOff);
+      Game.addScore(perf ? 500 : 200, P.pos, perf ? '#ffffff' : '#5ef0ff');
       if (this.type === 'race') Game.addCredits(6);
-      FX.spawn(P.pos.x, P.pos.y, P.pos.z, 0, 0, 0, 10, 60, 0.4, SPR.RING, 1, 0.4, 1, 1, 1, { rot: 0 });
       if (this.course.idx >= this.course.rings.length && (this.type === 'race' || this.type === 'lowalt')) { this.win(); return; }
     }
     Game.markers = this.course.markers();
@@ -7039,7 +7476,7 @@ RogueMode.prototype.clearWave = function () {
   Game.score += bonus;
   Game.addCredits(30 + this.globalWave() * 12);
   PL.heal(PL.stats.hpMax * 0.2, true);
-  FX.slowmo(0.8, 0.3);
+  FX.slowmo(0.8, 0.3); JU.waveClear();
   HUD.flash(this.wave === 5 ? 'SECTOR CLEAR' : 'WAVE CLEAR', '#7dff8a', 3, '+' + fmtNum(bonus), 1.5);
   AU.sfx('clearJingle');
   setTimeout(function () { if (Game.ctrl === self && !PL.dead) self.offerCards(); }, 1500);
@@ -7130,7 +7567,7 @@ var Save = {
   function defaults() {
     return {
       v: 1, credits: 0, stars: {}, best: {}, chips: {}, hangar: {}, paint: 0, paints: [0], bestRogue: { score: 0, wave: 0 }, rogueRuns: 0, playtime: 0, lastArea: 0,
-      settings: { ctrl: 0, assist: 1, invert: 0, sens: 1, mouse: 1, lock: 0, auto: 0, pixel: 0, hud: 0, master: 0.85, music: 0.6, sfx: 0.85, view: 0, shake: 1, touch: 0, name: '' }
+      settings: { ctrl: 2, assist: 1, invert: 0, sens: 1, mouse: 1, lock: 0, auto: 0, pixel: 0, hud: 0, master: 0.85, music: 0.6, sfx: 0.85, view: 0, shake: 1, touch: 0, name: '' }
     };
   }
   function merge(d, s) {
@@ -7240,7 +7677,9 @@ var Save = {
   Save.apply = function () {
     var s = Save.data.settings;
     IN.invertY = !!s.invert; IN.sens = s.sens || 1; IN.mouseSteer = s.mouse !== 0; IN.lockPointer = !!s.lock;
-    Game.opts.ctrl = s.ctrl || 0; Game.opts.assist = s.assist !== 0;
+    // the old default (arcade) moves to the new easy aim mode once; a deliberate choice afterwards sticks
+    if (!s.cv) { if (!s.ctrl) s.ctrl = 2; s.cv = 1; }
+    Game.opts.ctrl = s.ctrl === undefined ? 2 : s.ctrl; Game.opts.assist = s.assist !== 0;
     Game.opts.autoFire = s.auto === 1; Game.opts.touchAuto = s.auto === 0;
     Game.opts.shake = s.shake === undefined ? 1 : s.shake; Game.opts.touchUi = s.touch || 0;
     AU.masterVol = s.master; AU.musicVol = s.music; AU.sfxVol = s.sfx; AU.applyVol();
@@ -7634,7 +8073,7 @@ NetMode.prototype.update = function (dt) {
     P.prevPos = P.prevPos || P.pos.clone();
     this.course.update(this.t);
     if (!P.dead && this.course.check(P.prevPos, P.pos)) {
-      AU.sfx('ring'); Net.event('ring', { i: this.course.idx });
+      AU.sfx('ring'); JU.ringPass(this.course.lastOff); Net.event('ring', { i: this.course.idx });
       if (this.course.idx >= this.course.rings.length && !this.myFin) {
         this.myFin = this.t; Net.event('race', { t: this.t }); this.finished[Net.pid()] = this.t;
         HUD.flash('FINISH', '#7dff8a', 3, fmtTime(this.t), 2); AU.sfx('clearJingle');
@@ -8026,8 +8465,8 @@ var UI = { cur: null, ret: 'title', sel: null };
   /* ---------- options ---------- */
   var OPTS = [
     { h: '操縦' },
-    { k: 'ctrl', n: '操縦方式', v: [[0, 'アーケード'], [1, 'マニュアル']], d: 'アーケード：倒した方向へ機首が吸い付く。マニュアル：左右でロール、上下でピッチ。' },
-    { k: 'assist', n: 'エイムアシスト', v: [[1, 'ON'], [0, 'OFF']] },
+    { k: 'ctrl', n: '操縦方式', v: [[2, 'かんたん'], [0, 'アーケード'], [1, 'マニュアル']], d: 'かんたん：スワイプやマウスで狙った所へ機体が自動で向かう。アーケード：倒した方向へ曲がり続ける。マニュアル：左右でロール、上下でピッチ。' },
+    { k: 'assist', n: 'アシスト', v: [[1, 'ON'], [0, 'OFF']], d: '敵に照準が吸い付き、地面に近づくと自動で機首を上げます。墜落ダメージも軽くなります。' },
     { k: 'auto', n: 'オート射撃', v: [[0, 'タッチ時'], [1, '常にON'], [2, 'OFF']], d: '照準に敵が重なると自動で機関砲を撃ちます。' },
     { k: 'invert', n: '上下反転', v: [[0, 'OFF'], [1, 'ON']] },
     { k: 'sens', n: '操縦感度', r: [0.5, 1.6, 0.1], f: function (v) { return 'x' + v.toFixed(1); } },
@@ -8086,10 +8525,14 @@ var UI = { cur: null, ret: 'title', sel: null };
   var HOWTO = [
     ['h', 'はじめに'],
     ['p', 'BITWING はドット絵の3D空戦ゲームです。操縦席に座ったまま、20の空域を飛び回り、ミッションとローグライク空戦に挑みます。'],
+    ['h', 'かんたん操作（初期設定）'],
+    ['p', '画面に出る白い丸が「照準」です。機体は自動で照準のほうへ機首を向け、翼の傾きも勝手に合わせます。手を離すと水平飛行に戻り、敵の近くでは照準が敵に吸い付きます。地面や崖に近づくと自動で機首を上げてくれるので、まずは撃つことに集中してください。慣れたら オプション → 操作方式 で「アーケード」「マニュアル」に切り替えられます。'],
+    ['h', 'FEVER'],
+    ['p', '撃墜・連続撃墜・リング通過・ニアミス（建物や岩をかすめる）で左上の FEVER ゲージがたまります。満タンで FEVER 発動。スコア2倍、連射と弾速アップ、ブースト無限。FEVER中に撃墜すると時間が延びます。撃墜した敵からはメダルが飛び出し、自動で吸い込まれてスコアとクレジットになります。'],
     ['h', 'PC（マウス + キーボード）'],
-    ['k', [['マウス移動', '照準の方向へ機首が向く'], ['左クリック / Space', '機関砲'], ['右クリック / F', 'ミサイル。押しっぱなしで複数ロック、離して一斉発射'], ['ホイール押し / R', 'SP（レーザーなど強化パーツ）'], ['W S A D / 矢印', '上昇・下降・旋回'], ['Shift', 'ブースト'], ['Ctrl / X', 'ブレーキ（減速して鋭く曲がる）'], ['Q E / A Dを2回', 'バレルロール（ロール中は無敵）'], ['G', '着陸脚の出し入れ'], ['V', 'コックピット / 後方視点'], ['M', 'レーダーの範囲切替'], ['Esc / P', 'ポーズ']]],
+    ['k', [['マウス移動', 'カーソルの方向へ照準が動く（設定「マウスを固定」ONならマウスの動きで照準を動かす）'], ['左クリック / Space', '機関砲'], ['右クリック / F', 'ミサイル。押しっぱなしで複数ロック、離して一斉発射'], ['ホイール押し / R', 'SP（レーザーなど強化パーツ）'], ['W S A D / 矢印', '上昇・下降・旋回'], ['Shift', 'ブースト'], ['Ctrl / X', 'ブレーキ（減速して鋭く曲がる）'], ['Q E / A Dを2回', 'バレルロール（ロール中は無敵）'], ['G', '着陸脚の出し入れ'], ['V', 'コックピット / 後方視点'], ['M', 'レーダーの範囲切替'], ['Esc / P', 'ポーズ']]],
     ['h', 'iPad（タッチ）'],
-    ['k', [['左半分をドラッグ', '仮想スティックで操縦'], ['右半分をスワイプ', 'スワイプした方向へ機首を向ける'], ['FIRE', '機関砲（敵に重なると自動射撃も可能）'], ['MSL', '押しっぱなしで複数ロック、離して発射'], ['SP / BOOST / BRAKE', '特殊兵装 / 加速 / 減速'], ['ROLL', 'バレルロール'], ['右上のボタン', '視点・着陸脚・レーダー範囲・ポーズ(II)']]],
+    ['k', [['左半分をドラッグ', '仮想スティックで操縦'], ['右半分をスワイプ', '照準を動かす（かんたん操作）。指を離すと照準はその場に残る'], ['FIRE', '機関砲（敵に重なると自動射撃も可能）'], ['MSL', '押しっぱなしで複数ロック、離して発射'], ['SP / BOOST / BRAKE', '特殊兵装 / 加速 / 減速'], ['ROLL', 'バレルロール'], ['右上のボタン', '視点・着陸脚・レーダー範囲・ポーズ(II)']]],
     ['h', 'ゲームパッド'],
     ['k', [['左スティック', '操縦'], ['RT / LT', '機関砲 / ミサイル'], ['A / B / X', 'ブースト / ブレーキ / SP'], ['LB / RB', 'バレルロール'], ['Y', '視点'], ['十字キー下', '着陸脚'], ['BACK', 'レーダーの範囲切替'], ['START', 'ポーズ']]],
     ['h', '超低空ボーナス'],
@@ -8569,7 +9012,7 @@ var UI = { cur: null, ret: 'title', sel: null };
     setTimeout(next, 16);
   }
   next();
-  window.__bw = { Game: Game, UI: UI, Save: Save, Net: Net, IN: IN, CB: CB, GFX: GFX, FX: FX, HUD: HUD, FreeMode: FreeMode, RogueMode: RogueMode, NetMode: NetMode, get PL() { return PL; } };
+  window.__bw = { Game: Game, UI: UI, Save: Save, Net: Net, IN: IN, CB: CB, GFX: GFX, FX: FX, HUD: HUD, JU: JU, FreeMode: FreeMode, RogueMode: RogueMode, NetMode: NetMode, get PL() { return PL; } };
 })();
 
 }

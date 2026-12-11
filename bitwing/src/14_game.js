@@ -33,6 +33,11 @@ var Game = {
     CB.clear(); FX.clear();
     var W = buildWorld(id);
     Game.world = W;
+    // soft ceiling a good way above the highest ground: the action is down low
+    var top = -1e9, n = 24;
+    for (var i = 0; i <= n; i++) for (var j = 0; j <= n; j++) top = Math.max(top, W.surfaceAt(-W.limit + i / n * 2 * W.limit, -W.limit + j / n * 2 * W.limit));
+    W.ceil = Math.max(1300, top + 900);
+    JU.worldChanged();
     WX.set(W.A.weather || 'clear');
     return W;
   };
@@ -50,9 +55,14 @@ var Game = {
     Game.score = 0; Game.combo = 0; Game.comboT = 0; Game.comboMax = 0; Game.kills = 0; Game.shots = 0; Game.hits = 0; Game.reflects = 0; Game.runCredits = 0;
     Game.markers = []; Game.hudExtra = null; Game.timerShow = null; Game.landBase = null; Game.mission = null; Game.bossHull = null; Game.peers = null;
     multi = 0; lowAcc = 0; lowMilestone = 0;
+    JU.reset();
     Game.running = true; Game.paused = false;
     IN.enabled = ctrl.mode !== 'title';
     if (ctrl.start) ctrl.start();
+    if (ctrl.mode !== 'title' && Game.opts.ctrl === 2 && (Save.data.hintN || 0) < 4) {
+      Save.data.hintN = (Save.data.hintN || 0) + 1;
+      Game.toast(IN.touch ? '右半分スワイプで照準 / 左ドラッグで旋回 / 手を離すと水平に戻る' : 'マウス / 矢印キーで照準 / 手を離すと水平に戻る / 地面は自動回避');
+    }
   };
   Game.respawn = function (pos, yaw, pitch, stats) {
     if (stats) PL.stats = stats;
@@ -71,7 +81,7 @@ var Game = {
   Game.comboMul = function () { return 1 + Math.min(Game.combo, 50) * 0.1; };
   Game.lowMul = function (lv) { return [1, 1.5, 2, 3][lv || 0]; };
   Game.addScore = function (base, pos, col, big) {
-    var pts = Math.round(base * Game.comboMul() * Game.lowMul(PL.lowLv) * (PL.stats.scoreMul || 1));
+    var pts = Math.round(base * Game.comboMul() * Game.lowMul(PL.lowLv) * (PL.stats.scoreMul || 1) * JU.scoreMul());
     Game.score += pts;
     if (pos) FX.popup(pos, '+' + fmtNum(pts), col || '#ffd84a', big);
     return pts;
@@ -85,10 +95,9 @@ var Game = {
     Game.addCredits(e.cr * (1 + Math.min(Game.combo, 30) * 0.02));
     var t = Game.time;
     multi = t - lastKillT < 0.8 ? multi + 1 : 1; lastKillT = t;
-    if (multi >= 2) { var nm = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'PENTA KILL'][multi] || ('MULTI KILL x' + multi); HUD.flash(nm, multi >= 4 ? '#ff6af0' : '#ffd84a', multi >= 4 ? 3 : 2, '+' + (multi * 100) + ' BONUS', 1.2); Game.score += multi * 100; }
-    FX.hitstop = Math.max(FX.hitstop, big ? 0.09 : 0.035);
     AU.sfx('combo', { n: Game.combo });
-    if ([10, 20, 30, 50, 75, 100].indexOf(Game.combo) >= 0) { HUD.flash('CHAIN ' + Game.combo, '#ffd84a', 3, 'SCORE x' + Game.comboMul().toFixed(1), 1.4); AU.sfx('levelup'); }
+    JU.onKill(e, big, pts);
+    if (multi >= 2) { var nm = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'PENTA KILL'][multi] || ('MULTI KILL x' + multi); HUD.flash(nm, multi >= 4 ? '#ff6af0' : '#ffd84a', multi >= 4 ? 4 : 3, '+' + (multi * 100 * JU.scoreMul()) + ' BONUS', 1.2); Game.score += multi * 100 * JU.scoreMul(); JU.onMulti(multi); AU.sfx('streak', { n: Math.min(8, multi + 1) }); }
     if (PL.lowLv && !e.ground) FX.popup(_v1.copy(e.pos).add(_v2.set(0, 12, 0)), 'LOW ALT KILL', '#5ee8ff');
     if (Game.ctrl && Game.ctrl.onKill) Game.ctrl.onKill(e, src, pts);
     if (typeof Net !== 'undefined' && Net.active) Net.onLocalKill(e);
@@ -130,7 +139,9 @@ var Game = {
 
   /* ---------- control state ---------- */
   function buildCtl(dt) {
+    IN.aimMode = Game.opts.ctrl === 2;
     IN.poll(dt);
+    if (!Game.running || Game.paused) { IN.aimDX = 0; IN.aimDY = 0; }
     ctl.x = IN.x; ctl.y = IN.y; ctl.fire = IN.fire; ctl.msl = IN.msl; ctl.sp = IN.sp; ctl.boost = IN.boost; ctl.brake = IN.brake;
     ctl.autoFire = Game.opts.autoFire || (IN.mode === 'touch' && Game.opts.autoFire !== false && Game.opts.touchAuto);
     if (Game.ctrl && Game.ctrl.autopilot) Game.ctrl.autopilot(ctl, dt);
@@ -157,6 +168,7 @@ var Game = {
     else deathT += rdt;
     CB.update(dt, W);
     if (Game.ctrl && Game.ctrl.update) Game.ctrl.update(dt);
+    JU.update(dt, P, W);
     // combo decay
     if (Game.combo > 0) { Game.comboT -= dt; if (Game.comboT <= 0) { if (Game.combo >= 5) Game.toast('CHAIN END  ' + Game.combo); Game.combo = 0; } }
     Game.comboPop = Math.max(0, Game.comboPop - dt);
@@ -167,7 +179,7 @@ var Game = {
       var ms = [3, 6, 10, 15, 20, 30, 45, 60];
       if (lowMilestone < ms.length && P.lowT >= ms[lowMilestone]) {
         var bonus = 150 * (lowMilestone + 1);
-        Game.score += bonus; HUD.flash('LOW ALT ' + ms[lowMilestone] + 's', '#5ee8ff', 2, '+' + bonus, 1.1); AU.sfx('ring');
+        Game.score += bonus; HUD.flash('LOW ALT ' + ms[lowMilestone] + 's', '#5ee8ff', 2, '+' + bonus, 1.1); AU.sfx('ring'); JU.addGauge(0.1);
         lowMilestone++;
       }
     } else if (!P.lowLv) lowMilestone = 0;
@@ -301,6 +313,7 @@ var Game = {
       WX.update(rdt, cam, PL.vel);
       if (Game.ctrl && Game.ctrl.draw) Game.ctrl.draw(cam);
       if (typeof Net !== 'undefined' && Net.active) Net.draw(cam);
+      JU.draw();
     }
     FX.bb.end(); FX.lines.end(); FX.bbNoFog.end();
     GFX.render(Game.view === 'cockpit' && Game.running && PL && !PL.dead && Game.mode !== 'title');

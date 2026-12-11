@@ -20,7 +20,7 @@ function Player(paint) {
   this.mesh.add(this.body);
   this.gearMesh = this.makeGear(); this.mesh.add(this.gearMesh);
   GFX.scene.add(this.mesh);
-  this.pos = new V3(); this.q = new QT(); this.qv = new QT(); this.vel = new V3(); this.side = new V3();
+  this.pos = new V3(); this.q = new QT(); this.qv = new QT(); this.vel = new V3(); this.side = new V3(); this.aim = new V3(0, 0, -1);
   this.fwd = new V3(0, 0, -1); this.up = new V3(0, 1, 0); this.right = new V3(1, 0, 0);
   this.stats = cloneStats(BASE_STATS);
   this.reset();
@@ -48,13 +48,13 @@ Player.prototype.reset = function () {
   this.boosting = false; this.braking = false; this.stall = false; this.g = 1; this.turnRate = 0;
   this.mslWarn = 0; this.lockedBy = 0; this.lastHitT = 99; this.boundaryT = 0; this.outside = false;
   this.revived = false; this.cracks = 0; this.wet = 0;
-  this.prevFwd = this.fwd.clone();
+  this.prevFwd = this.fwd.clone(); this.aim.copy(this.fwd); this.aimIdle = 9; this.assistPull = 0; this.overCeil = false; this.nearT = 0;
 };
 Player.prototype.place = function (pos, yaw, pitch) {
   this.pos.copy(pos);
   _pe.set(pitch || 0, yaw, 0, 'YXZ'); this.q.setFromEuler(_pe);
   this.axes(); this.vel.copy(this.fwd).multiplyScalar(this.speed);
-  this.prevFwd.copy(this.fwd);
+  this.prevFwd.copy(this.fwd); this.aim.copy(this.fwd);
 };
 Player.prototype.axes = function () {
   this.fwd.set(0, 0, -1).applyQuaternion(this.q); this.up.set(0, 1, 0).applyQuaternion(this.q); this.right.set(1, 0, 0).applyQuaternion(this.q);
@@ -89,12 +89,15 @@ Player.prototype.update = function (dt, W, ctl) {
   var turnSpd = clamp(this.speed / 95, 0.45, 1.12);
   var tm = S.turnMul * turnSpd * (this.braking ? 1.38 : 1) * (this.boosting ? 0.9 : 1);
   var lowSpd = this.speed < 55;
-  if (Game.opts.ctrl === 1) {
+  if (Game.opts.ctrl === 2) {
+    this.steerAim(dt, W, x, y, tm);
+  } else if (Game.opts.ctrl === 1) {
     // manual: stick x rolls, y pitches
     _pq.setFromAxisAngle(RIGHT, y * 1.3 * tm * dt); this.q.multiply(_pq);
     _pq.setFromAxisAngle(ZAX, -x * 2.8 * dt); this.q.multiply(_pq);
     var yawAssist = -x * 0.18 * tm * dt;
     _pq.setFromAxisAngle(UP, yawAssist); this.q.premultiply(_pq);
+    this.aim.copy(this.fwd);
   } else {
     var inverted = this.up.y < 0;
     var yawRate = -x * 1.02 * tm * (inverted ? -1 : 1);
@@ -108,16 +111,19 @@ Player.prototype.update = function (dt, W, ctl) {
     _pq.setFromAxisAngle(UP, yawRate * dt); this.q.premultiply(_pq);
     _pq.setFromAxisAngle(RIGHT, pitchRate * dt); this.q.multiply(_pq);
     _pq.setFromAxisAngle(ZAX, -rollRate * dt); this.q.multiply(_pq);
-    // gentle aim assist toward a soft-locked target near the boresight
-    if (Game.opts.assist && this.soft && this.soft.alive && Math.abs(x) + Math.abs(y) < 0.6) {
+    // aim assist toward a soft-locked target near the boresight
+    if (Game.opts.assist && this.soft && this.soft.alive && Math.abs(x) + Math.abs(y) < 0.85) {
       _pa.copy(this.soft.pos).sub(this.pos); var dist = _pa.length();
-      if (dist < 1100) {
+      if (dist < 1200) {
         _pa.addScaledVector(this.soft.vel, dist / 1000).normalize();
         var ang = Math.acos(clamp(_pa.dot(this.fwd), -1, 1));
-        if (ang < 7 * DEG && ang > 0.002) { _pb.crossVectors(this.fwd, _pa).normalize(); _pq.setFromAxisAngle(_pb, Math.min(ang, 0.32 * dt)); this.q.premultiply(_pq); }
+        if (ang < 10 * DEG && ang > 0.002) { _pb.crossVectors(this.fwd, _pa).normalize(); _pq.setFromAxisAngle(_pb, Math.min(ang, 0.5 * dt)); this.q.premultiply(_pq); }
       }
     }
+    this.axes(); this.aim.copy(this.fwd);
   }
+  this.axes();
+  if (Game.opts.assist) this.groundAssist(dt, W);
   // stall: nose falls
   this.stall = lowSpd;
   if (lowSpd) { _pa.crossVectors(this.fwd, _pb.set(0, -1, 0)); if (_pa.lengthSq() > 1e-6) { _pa.normalize(); _pq.setFromAxisAngle(_pa, 0.7 * dt * (55 - this.speed) / 25); this.q.premultiply(_pq); } }
@@ -136,6 +142,14 @@ Player.prototype.update = function (dt, W, ctl) {
     var cr = this.fwd.x * _pa.z - this.fwd.z * _pa.x;
     _pq.setFromAxisAngle(UP, (cr > 0 ? -1 : 1) * 0.9 * dt * clamp((hr - W.limit - 250) / 300, 0.2, 1)); this.q.premultiply(_pq);
   } else this.boundaryT = 0;
+  // soft ceiling: nothing worth seeing up there, ease the nose back down
+  var ceil = W.ceil || 1e9;
+  this.overCeil = this.pos.y > ceil - 140;
+  if (this.overCeil && this.fwd.y > -0.2) {
+    var ck = clamp((this.pos.y - ceil + 140) / 220, 0.15, 1);
+    _pa.crossVectors(this.fwd, UP); if (_pa.lengthSq() > 1e-6) { _pa.normalize(); _pq.setFromAxisAngle(_pa, -ck * 1.3 * dt); this.q.premultiply(_pq); this.aim.applyQuaternion(_pq); }
+  }
+  if (this.pos.y > ceil + 90) this.pos.y = ceil + 90;
   this.q.normalize(); this.axes();
 
   // turn rate & g estimate
@@ -169,6 +183,105 @@ Player.prototype.update = function (dt, W, ctl) {
   this.vel.copy(this.fwd).multiplyScalar(this.speed).add(this.side);
   this.pos.addScaledVector(this.vel, dt);
   this.post(dt, W);
+};
+
+/* ---- easy mode: the nose chases an aim point you place with swipes, the mouse or the stick ---- */
+var _ax = new V3(), _ay = new V3();
+Player.prototype.steerAim = function (dt, W, x, y, tm) {
+  var A = this.aim, S = this.stats;
+  // 1) swipe / mouse deltas move the aim point in world space and leave it there
+  var dx = IN.aimDX, dy = IN.aimDY; IN.aimDX = 0; IN.aimDY = 0;
+  if (IN.invertY) dy = -dy;
+  if (dx || dy) {
+    _pq.setFromAxisAngle(UP, -dx); A.applyQuaternion(_pq);
+    _ax.crossVectors(A, UP); if (_ax.lengthSq() > 1e-6) { _ax.normalize(); _pq.setFromAxisAngle(_ax, -dy); A.applyQuaternion(_pq); }
+    this.aimIdle = 0;
+  } else this.aimIdle += dt;
+  // 2) a held stick or keys points the aim off the nose; let go and the plane settles straight
+  var st = Math.abs(x) + Math.abs(y) > 0.03;
+  if (st) {
+    _ax.copy(this.fwd); _ax.y = 0; if (_ax.lengthSq() < 1e-4) _ax.copy(this.up).multiplyScalar(-Math.sign(this.fwd.y)), _ax.y = 0; _ax.normalize();
+    var el = Math.asin(clamp(this.fwd.y, -1, 1)) + y * 0.62;
+    el = clamp(el, -1.3, 1.3);
+    _pq.setFromAxisAngle(UP, -x * 0.8); _ax.applyQuaternion(_pq);
+    A.set(_ax.x * Math.cos(el), Math.sin(el), _ax.z * Math.cos(el));
+    this.aimIdle = 0;
+  }
+  A.normalize();
+  // keep the aim point ahead of the nose and away from straight up / down
+  if (A.y > 0.96 || A.y < -0.96) { A.y = clamp(A.y, -0.96, 0.96); var h = Math.sqrt(1 - A.y * A.y), L = Math.hypot(A.x, A.z) || 1; A.x *= h / L; A.z *= h / L; }
+  var off = Math.acos(clamp(A.dot(this.fwd), -1, 1)), maxOff = 80 * DEG;
+  if (off > maxOff) { _ay.crossVectors(this.fwd, A).normalize(); A.copy(this.fwd).applyAxisAngle(_ay, maxOff); off = maxOff; }
+  // 3) sticky aim: an enemy near the aim point pulls it onto its lead point
+  var best = null;
+  if (Game.opts.assist) {
+    var bA = 9 * DEG;
+    for (var i = 0; i < CB.enemies.length; i++) {
+      var e = CB.enemies[i]; if (!e.alive || !e.lockable) continue;
+      _ax.copy(e.pos).sub(this.pos); var d = _ax.length(); if (d > 1400 || d < 20) continue;
+      _ax.addScaledVector(e.vel, d / 1050).divideScalar(d);
+      var a = Math.acos(clamp(_ax.normalize().dot(A), -1, 1));
+      if (a < bA) { bA = a; best = e; _ay.copy(_ax); }
+    }
+    if (best) {
+      var pull = (this.aimIdle > 0.2 ? 1.6 : 0.7) * dt;
+      var ang = Math.acos(clamp(A.dot(_ay), -1, 1));
+      if (ang > 1e-4) { _ax.crossVectors(A, _ay).normalize(); A.applyAxisAngle(_ax, Math.min(ang, pull)); }
+    }
+  }
+  // 3b) hands off for a moment: the aim drifts back to level flight on its own
+  if (!best && this.aimIdle > 1.4 && Math.abs(A.y) > 0.01) {
+    var el0 = Math.asin(clamp(A.y, -1, 1)), el1 = el0 - Math.sign(el0) * Math.min(Math.abs(el0), 0.38 * dt);
+    var hl = Math.hypot(A.x, A.z);
+    if (hl > 1e-4) { A.x *= Math.cos(el1) / hl; A.z *= Math.cos(el1) / hl; A.y = Math.sin(el1); }
+  }
+  // 4) turn the nose toward the aim point: fast when far off, gentle as it arrives (no overshoot)
+  var err = Math.acos(clamp(A.dot(this.fwd), -1, 1));
+  if (err > 1e-4) {
+    var rate = Math.min(1.42 * tm, err * 3.4 + 0.04);
+    _ax.crossVectors(this.fwd, A).normalize();
+    _pq.setFromAxisAngle(_ax, Math.min(err, rate * dt)); this.q.premultiply(_pq);
+  }
+  this.axes();
+  // 5) bank into the turn, wings level once the nose is on the point
+  var lat = A.dot(this.right);
+  var lv = 1 - smooth(invLerp(0.8, 0.96, Math.abs(this.fwd.y)));
+  var tb = clamp(lat * 2.8, -1.25, 1.25);
+  var be = wrapAng(tb - this.bank());
+  _pq.setFromAxisAngle(ZAX, -clamp(be * 5, -4.5, 4.5) * lv * dt); this.q.multiply(_pq);
+};
+/* ground assist: look ahead along the flight path and lift the nose before the terrain does it for you */
+Player.prototype.groundAssist = function (dt, W) {
+  this.assistPull = 0;
+  if (this.gear || this.onGround || this.speed < 40) return;
+  var worst = 0, wx = 0, wz = 0, wt = 0;
+  for (var k = 1; k <= 12; k++) {
+    var t = k * 0.14, px = this.pos.x + this.vel.x * t, py = this.pos.y + this.vel.y * t, pz = this.pos.z + this.vel.z * t;
+    var g = W.surfaceAt(px, pz);
+    var b = W.baseAt ? W.baseAt(px, pz) : null; if (b && py > b.y - 6) g = Math.max(g, b.y);
+    var clr = py - g, want = 5 + t * 5;
+    if (clr < want) { var wv = (want - clr) / (want + 4) / (0.3 + t); if (wv > worst) { worst = wv; wx = px; wz = pz; wt = t; } }
+  }
+  if (worst <= 0) return;
+  var pull = clamp(worst, 0, 2.6);
+  this.assistPull = pull;
+  _ax.crossVectors(this.fwd, UP);
+  if (_ax.lengthSq() > 1e-6) { _ax.normalize(); _pq.setFromAxisAngle(_ax, pull * 1.7 * dt); this.q.premultiply(_pq); if (this.aim.y < this.fwd.y + 0.02) this.aim.applyQuaternion(_pq); }
+  // a wall too steep to climb over: also turn toward the lower side of it
+  if (pull > 0.5) {
+    var e = 14, gxp = W.surfaceAt(wx + e, wz), gxm = W.surfaceAt(wx - e, wz), gzp = W.surfaceAt(wx, wz + e), gzm = W.surfaceAt(wx, wz - e);
+    var gx = (gxp - gxm) / (2 * e), gz = (gzp - gzm) / (2 * e), gl = Math.hypot(gx, gz);
+    if (gl > 0.6) {
+      // which way is downhill relative to the wing? turn that way
+      var side = -(gx * this.right.x + gz * this.right.z) / gl;
+      var yr = clamp(side * 2.2, -1, 1) * Math.min(1, pull) * 1.6 * dt;
+      _pq.setFromAxisAngle(UP, -yr); this.q.premultiply(_pq); this.aim.applyQuaternion(_pq);
+    }
+  }
+  this.axes();
+  // last resort: skim instead of crashing when the ground is right there
+  var g0 = W.surfaceAt(this.pos.x, this.pos.z), b0 = W.baseAt ? W.baseAt(this.pos.x, this.pos.z) : null;
+  if (!b0 && this.pos.y - g0 < 3.2 && this.fwd.y < 0.05) this.pos.y = g0 + 3.2;
 };
 
 Player.prototype.doRoll = function (dir) {
@@ -259,9 +372,10 @@ Player.prototype.crash = function (gy, kind, W) {
   AU.sfx('expl', { size: 1.3 }); FX.addShake(1);
   var yaw = Math.atan2(-this.fwd.x, -this.fwd.z);
   this.pos.y = gy + 7;
-  this.reorient(yaw, 0.32);
+  this.reorient(yaw, 0.32); this.aim.copy(this.fwd);
   this.speed = Math.max(this.speed, 90);
-  this.damage(kind === 'water' ? 26 : 34, 'crash', true);
+  var soft = Game.opts.assist ? 0.55 : 1;
+  this.damage((kind === 'water' ? 26 : 34) * soft, 'crash', true);
   this.inv = Math.max(this.inv, 1.2);
 };
 Player.prototype.bump = function (c, W) {
@@ -288,9 +402,9 @@ Player.prototype.bounceOff = function (nx, nz) {
   var fx = this.fwd.x, fz = this.fwd.z, d = fx * nx + fz * nz;
   if (d < 0) { fx -= 2 * d * nx; fz -= 2 * d * nz; }
   var yaw = Math.atan2(-fx, -fz);
-  this.reorient(yaw, Math.max(0.1, this.pitch()));
+  this.reorient(yaw, Math.max(0.1, this.pitch())); this.aim.copy(this.fwd);
   FX.explode(this.pos, 0.8, {}); AU.sfx('expl', { size: 0.8 }); FX.addShake(0.8);
-  this.damage(28, 'crash', true);
+  this.damage(28 * (Game.opts.assist ? 0.6 : 1), 'crash', true);
   this.inv = Math.max(this.inv, 1.0);
 };
 Player.prototype.damage = function (amt, src, force) {
@@ -333,7 +447,7 @@ function gunPattern(n) {
 Player.prototype.weapons = function (dt, ctl) {
   if (this.dead || this.onGround) { this.laserOn = false; return; }
   var S = this.stats;
-  var od = S.overdrive ? 1.5 : 1;
+  var od = (S.overdrive ? 1.5 : 1) * (JU.fever ? 1.7 : 1);
   // guns
   this.gunCd -= dt; this.gunFlash = Math.max(0, (this.gunFlash || 0) - dt);
   var autoFire = ctl.autoFire && this.soft && this.soft.alive && this.softAngle < 5 * DEG && this.softDist < 900;
@@ -350,7 +464,8 @@ Player.prototype.weapons = function (dt, ctl) {
       _pa.set(m[0], m[1], m[2]).applyQuaternion(this.q).add(this.pos);
       _pb.copy(aimP).sub(_pa).normalize();
       if (mounts.length > 5) { _pb.x += rnd(-0.012, 0.012); _pb.y += rnd(-0.012, 0.012); _pb.normalize(); }
-      CB.firePlayerBullet(_pa, _pb, 1050, this.vel, S.gunDmg, S.pierce, S.explosive, S.homing, S.bulletW);
+      if (JU.fever) CB.firePlayerBullet(_pa, _pb, 1150, this.vel, S.gunDmg * 1.4, S.pierce, S.explosive, Math.max(S.homing, 1), S.bulletW + 0.7);
+      else CB.firePlayerBullet(_pa, _pb, 1050, this.vel, S.gunDmg, S.pierce, S.explosive, S.homing, S.bulletW);
     }
     if (Math.random() < 0.5) { _pa.set(0, -0.3, -8).applyQuaternion(this.q).add(this.pos); FX.spawn(_pa.x, _pa.y, _pa.z, this.vel.x, this.vel.y, this.vel.z, 3, 4, 0.04, SPR.MUZZLE, 1, 1, 0.95, 0.7, 1.2); }
     AU.sfx('gun', { vol: 0.8 });
@@ -387,7 +502,7 @@ Player.prototype.updateLocks = function (dt, ctl) {
   if (best !== this.soft) { this.soft = best; this.softT = 0; }
   if (best) {
     _pa.copy(best.pos).sub(this.pos); this.softDist = _pa.length(); this.softAngle = Math.acos(clamp(_pa.dot(this.fwd) / this.softDist, -1, 1));
-    if (this.softAngle < 13 * DEG) { var o = this.softT; this.softT += dt; if (o < S.lockTime && this.softT >= S.lockTime) AU.sfx('locked'); }
+    if (this.softAngle < 16 * DEG) { var o = this.softT; this.softT += dt; if (o < S.lockTime && this.softT >= S.lockTime) AU.sfx('locked'); }
     else this.softT = 0;
   }
   // painting (hold missile button)
@@ -400,7 +515,7 @@ Player.prototype.updateLocks = function (dt, ctl) {
       for (i = 0; i < list.length; i++) {
         var en = list[i]; if (!en.alive || !en.lockable) continue;
         _pa.copy(en.pos).sub(this.pos); var dd = _pa.length(); if (dd > 2100) continue;
-        var aa = Math.acos(clamp(_pa.dot(this.fwd) / dd, -1, 1)); if (aa > 26 * DEG) continue;
+        var aa = Math.acos(clamp(_pa.dot(this.fwd) / dd, -1, 1)); if (aa > 32 * DEG) continue;
         var n = this.locksOn(en), sc = n * 3 + aa * 2 + dd / 2500;
         if (sc < cs) { cs = sc; cand = en; }
       }
